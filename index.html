@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Strict CSP: nothing may be loaded from or sent to any other origin. connect-src 'none' blocks fetch/XHR/WebSocket entirely. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Offline Data Viewer</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23336'/%3E%3Ctext x='8' y='12' font-size='10' text-anchor='middle' fill='%23fff' font-family='monospace'%3E%7B%7D%3C/text%3E%3C/svg%3E">
+</head>
+<body>
+<header class="bar">
+  <h1>Offline Data Viewer</h1>
+  <span class="badge" title="Content-Security-Policy blocks all outbound network requests. Files are read locally with the FileReader API and never uploaded.">● Local only, no network</span>
+  <div class="spacer"></div>
+  <label class="btn primary">Open file<input id="file" type="file" accept=".json,.xml,.txt,.svg,.xsd,.xsl,.rss,.atom,.geojson,.jsonl,.ndjson,application/json,text/xml,application/xml" hidden></label>
+  <button id="pasteBtn" class="btn">Paste text</button>
+  <button id="clearBtn" class="btn" disabled>Clear</button>
+</header>
+
+<section id="drop" class="drop">
+  <div class="drop-inner">
+    <p class="big">Drop a JSON or XML file here</p>
+    <p>or use <b>Open file</b> / <b>Paste text</b>. Parsing happens entirely in this tab.</p>
+    <ul class="facts">
+      <li>No uploads, no analytics, no third-party scripts</li>
+      <li>CSP header blocks the page from contacting any server</li>
+      <li>Works offline after the first visit, or save the folder and open <code>index.html</code> locally</li>
+      <li>Clear wipes the data from memory; nothing is stored</li>
+    </ul>
+  </div>
+</section>
+
+<section id="pasteArea" class="paste" hidden>
+  <textarea id="pasteText" spellcheck="false" placeholder="Paste JSON or XML here…"></textarea>
+  <div class="row">
+    <button id="parsePaste" class="btn primary">View</button>
+    <button id="cancelPaste" class="btn">Cancel</button>
+  </div>
+</section>
+
+<main id="viewer" hidden>
+  <div class="toolbar">
+    <span id="meta" class="meta"></span>
+    <div class="spacer"></div>
+    <input id="search" type="search" placeholder="Search keys & values…" autocomplete="off">
+    <span id="hits" class="meta"></span>
+    <button id="prevHit" class="btn sm" title="Previous match (Shift+Enter)">↑</button>
+    <button id="nextHit" class="btn sm" title="Next match (Enter)">↓</button>
+    <button id="expandAll" class="btn sm">Expand all</button>
+    <button id="collapseAll" class="btn sm">Collapse all</button>
+    <div class="tabs" role="tablist">
+      <button class="tab active" data-view="tree" role="tab">Tree</button>
+      <button class="tab" data-view="raw" role="tab">Raw</button>
+    </div>
+  </div>
+  <div id="pathBar" class="pathbar" title="Click to copy">Click a node to see its path</div>
+  <div id="error" class="error" hidden></div>
+  <div id="tree" class="tree" tabindex="0"></div>
+  <pre id="raw" class="raw" hidden></pre>
+</main>
+
+<footer class="foot">Open source · static files only · <a href="https://github.com/yobotn/offline-data-viewer" rel="noopener noreferrer">source</a></footer>
+<script src="app.js"></script>
+</body>
+</html>

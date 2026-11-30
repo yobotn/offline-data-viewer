@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sample catalog -->
+<catalog xmlns:ex="http://example.com/ns" updated="2026-11-30">
+  <book id="bk101" lang="en">
+    <title>XML Basics</title>
+    <author>Jane Doe</author>
+    <price currency="USD">44.95</price>
+    <ex:note><![CDATA[Contains <markup> & symbols]]></ex:note>
+  </book>
+  <book id="bk102">
+    <title>JSON in Depth</title>
+    <author>John Roe</author>
+    <price currency="EUR">39.00</price>
+    <empty/>
+  </book>
+</catalog>

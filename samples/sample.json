@@ -1,0 +1,13 @@
+{
+  "id": 9007199254740993,
+  "name": "Sample record",
+  "active": true,
+  "score": 98.6,
+  "manager": null,
+  "tags": ["alpha", "beta", "gamma"],
+  "address": { "street": "1 Example St", "city": "Springfield", "zip": "00000" },
+  "orders": [
+    { "orderId": "A-100", "total": 25.5, "items": [{ "sku": "X1", "qty": 2 }] },
+    { "orderId": "A-101", "total": 12, "items": [] }
+  ]
+}
