@@ -1,6 +1,6 @@
 // Caches the app's own static files so it works with no connection after the first visit.
 // It never caches or sees user data: files are read in the page with FileReader, not fetched.
-const CACHE = 'odv-v1';
+const CACHE = 'odv-v2';
 const FILES = ['./', './index.html', './style.css', './app.js'];
 
 self.addEventListener('install', (e) => {
