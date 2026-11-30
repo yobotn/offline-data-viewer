@@ -1,0 +1,21 @@
+# Sample Kubernetes-style config
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  labels: {app: web, tier: frontend}
+spec:
+  replicas: 3
+  template:
+    spec:
+      containers:
+        - name: nginx
+          image: "nginx:1.27"
+          ports:
+            - containerPort: 80
+          resources: &limits
+            cpu: 500m
+            memory: 256Mi
+        - name: sidecar
+          image: busybox
+          resources: *limits

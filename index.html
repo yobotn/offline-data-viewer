@@ -2,67 +2,267 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- Strict CSP: nothing may be loaded from or sent to any other origin. connect-src 'none' blocks fetch/XHR/WebSocket entirely. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Strict CSP: no script, style, image or connection may come from or go to another origin.
+     connect-src 'none' blocks fetch / XHR / WebSocket / beacons entirely, so file contents cannot leave this tab. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
-<title>Offline Data Viewer</title>
-<link rel="stylesheet" href="style.css?v=3">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23336'/%3E%3Ctext x='8' y='12' font-size='10' text-anchor='middle' fill='%23fff' font-family='monospace'%3E%7B%7D%3C/text%3E%3C/svg%3E">
+
+<title>Offline Data Viewer: private JSON, XML, YAML, CSV &amp; TOML viewer</title>
+<meta name="description" content="Open-source file viewer for JSON, XML, YAML, CSV, TSV, TOML, INI and .env files that runs entirely in your browser. No uploads, no tracking, no AI reading your data. Works offline.">
+<meta name="keywords" content="offline json viewer, xml viewer, yaml viewer, csv viewer, toml viewer, env file viewer, private data viewer, local json formatter, no upload">
+<meta name="author" content="yobotn">
+<meta name="robots" content="index, follow">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121317" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://yobotn.github.io/offline-data-viewer/">
+
+<!-- Open Graph -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Offline Data Viewer">
+<meta property="og:url" content="https://yobotn.github.io/offline-data-viewer/">
+<meta property="og:title" content="Offline Data Viewer: your files never leave your browser">
+<meta property="og:description" content="View JSON, XML, YAML, CSV, TOML, INI and .env files privately. No uploads, no tracking, no AI. Open source and works offline.">
+<meta property="og:image" content="https://yobotn.github.io/offline-data-viewer/og.png">
+<meta property="og:image:secure_url" content="https://yobotn.github.io/offline-data-viewer/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Offline Data Viewer: split-pane JSON, XML, YAML and CSV viewer with a tree view, running locally in the browser">
+<meta property="og:locale" content="en_US">
+
+<!-- Twitter / X -->
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Offline Data Viewer: your files never leave your browser">
+<meta name="twitter:description" content="Private JSON, XML, YAML, CSV, TOML, INI and .env viewer. No uploads, no tracking, works offline. Open source.">
+<meta name="twitter:image" content="https://yobotn.github.io/offline-data-viewer/og.png">
+<meta name="twitter:image:alt" content="Offline Data Viewer split-pane interface">
+
+<!-- Icons & PWA -->
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+
+<!-- Structured data (a data block; it is never executed) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebApplication",
+      "@id": "https://yobotn.github.io/offline-data-viewer/#app",
+      "name": "Offline Data Viewer",
+      "url": "https://yobotn.github.io/offline-data-viewer/",
+      "description": "Open-source viewer for JSON, XML, YAML, CSV, TSV, TOML, INI and .env files that runs entirely in the browser. Files are never uploaded and the page cannot make network requests.",
+      "applicationCategory": "DeveloperApplication",
+      "applicationSubCategory": "Data file viewer",
+      "operatingSystem": "Any",
+      "browserRequirements": "Requires JavaScript and a modern web browser",
+      "isAccessibleForFree": true,
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "image": "https://yobotn.github.io/offline-data-viewer/og.png",
+      "screenshot": "https://yobotn.github.io/offline-data-viewer/og.png",
+      "license": "https://opensource.org/licenses/MIT",
+      "inLanguage": "en",
+      "featureList": [
+        "Runs 100% locally; no uploads",
+        "Content-Security-Policy blocks all network requests",
+        "JSON, JSON Lines, XML, YAML, CSV, TSV, TOML, INI, .properties and .env",
+        "Collapsible tree, table and pretty-print views",
+        "Search keys and values",
+        "Copyable JSONPath and XPath for any node",
+        "Resizable side-by-side or stacked panes",
+        "Convert any supported format to JSON",
+        "Installable and works offline"
+      ],
+      "author": { "@type": "Person", "name": "yobotn", "url": "https://github.com/yobotn" },
+      "sameAs": "https://github.com/yobotn/offline-data-viewer"
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "name": "offline-data-viewer",
+      "codeRepository": "https://github.com/yobotn/offline-data-viewer",
+      "programmingLanguage": ["JavaScript", "HTML", "CSS"],
+      "license": "https://opensource.org/licenses/MIT",
+      "targetProduct": { "@id": "https://yobotn.github.io/offline-data-viewer/#app" },
+      "author": { "@type": "Person", "name": "yobotn", "url": "https://github.com/yobotn" }
+    }
+  ]
+}
+</script>
+
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
+
+<!-- Icon sprite: inline so nothing is fetched. -->
+<svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">
+  <defs>
+    <symbol id="i-logo" viewBox="0 0 32 32"><rect x="1" y="1" width="30" height="30" rx="8" fill="currentColor"/><path d="M12 9c-2 0-3 1-3 3v2c0 1-1 2-2 2 1 0 2 1 2 2v2c0 2 1 3 3 3M20 9c2 0 3 1 3 3v2c0 1 1 2 2 2-1 0-2 1-2 2v2c0 2-1 3-3 3" fill="none" stroke="var(--logo-fg, #fff)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.6 3.1 8.4 7.5 9.5 4.4-1.1 7.5-4.9 7.5-9.5V6L12 3Z"/><path d="m8.8 12.2 2.2 2.2 4.3-4.6"/></symbol>
+    <symbol id="i-github" viewBox="0 0 16 16"><path fill="currentColor" stroke="none" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></symbol>
+    <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 7.5V18a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9.5a2 2 0 0 0-2-2h-7l-2-3H5a2 2 0 0 0-2 2Z"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4m0 0-4.5 4.5M12 4l4.5 4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="i-sample" viewBox="0 0 24 24"><path d="m12 3 1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></symbol>
+    <symbol id="i-cols" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></symbol>
+    <symbol id="i-rows" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18"/></symbol>
+    <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="m15.5 10-2 2 2 2"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.4-4.4"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></symbol>
+    <symbol id="i-collapse" viewBox="0 0 24 24"><path d="m7 20 5-5 5 5M7 4l5 5 5-5"/></symbol>
+    <symbol id="i-tree" viewBox="0 0 24 24"><path d="M5 4v14a2 2 0 0 0 2 2h3M5 9h5"/><rect x="12" y="6.5" width="8" height="5" rx="1.2"/><rect x="12" y="15.5" width="8" height="5" rx="1.2"/></symbol>
+    <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 15h18M9.5 9.5V20"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m8.5 8-4 4 4 4M15.5 8l4 4-4 4M13.5 5l-3 14"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></symbol>
+    <symbol id="i-wifi-off" viewBox="0 0 24 24"><path d="m3 3 18 18M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 5.2-2.8M19 13a10 10 0 0 0-2.3-1.7M2 9.3a15 15 0 0 1 4.3-2.7M22 9.3A15 15 0 0 0 11 5.1M12 20h.01"/></symbol>
+    <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="7" r="1" fill="currentColor"/><circle cx="15" cy="7" r="1" fill="currentColor"/><circle cx="9" cy="12" r="1" fill="currentColor"/><circle cx="15" cy="12" r="1" fill="currentColor"/><circle cx="9" cy="17" r="1" fill="currentColor"/><circle cx="15" cy="17" r="1" fill="currentColor"/></symbol>
+  </defs>
+</svg>
+
 <header class="bar">
-  <h1>Offline Data Viewer</h1>
-  <span class="badge" title="Content-Security-Policy blocks all outbound network requests. Files are read locally with the FileReader API and never uploaded.">● Local only, no network</span>
+  <a class="brand" href="./" aria-label="Offline Data Viewer home">
+    <svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg>
+    <span class="brand-text"><b>Offline Data Viewer</b><small>JSON · XML · YAML · CSV · TOML · INI · .env</small></span>
+  </a>
+  <span class="badge" title="The page's Content-Security-Policy blocks every outbound request. Files are read with the FileReader API and never uploaded.">
+    <svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg><span>100% local</span>
+  </span>
   <div class="spacer"></div>
-  <label class="btn primary">Open file<input id="file" type="file" accept=".json,.xml,.txt,.svg,.xsd,.xsl,.rss,.atom,.geojson,.jsonl,.ndjson,application/json,text/xml,application/xml" hidden></label>
-  <button id="pasteBtn" class="btn">Paste text</button>
-  <button id="clearBtn" class="btn" disabled>Clear</button>
+  <button id="layoutBtn" class="btn icon-only" type="button" title="Switch to stacked layout" aria-label="Switch layout">
+    <svg class="ic" aria-hidden="true"><use href="#i-rows"/></svg>
+  </button>
+  <button id="toggleInputBtn" class="btn icon-only" type="button" title="Hide input pane" aria-label="Hide input pane" aria-pressed="false">
+    <svg class="ic" aria-hidden="true"><use href="#i-panel"/></svg>
+  </button>
+  <a class="btn icon-only gh" href="https://github.com/yobotn/offline-data-viewer" rel="noopener noreferrer" target="_blank" title="Source code on GitHub" aria-label="Source code on GitHub">
+    <svg class="ic" aria-hidden="true"><use href="#i-github"/></svg>
+  </a>
 </header>
 
-<section id="drop" class="drop">
-  <div class="drop-inner">
-    <p class="big">Drop a JSON or XML file here</p>
-    <p>or use <b>Open file</b> / <b>Paste text</b>. Parsing happens entirely in this tab.</p>
-    <ul class="facts">
-      <li>No uploads, no analytics, no third-party scripts</li>
-      <li>CSP header blocks the page from contacting any server</li>
-      <li>Works offline after the first visit, or save the folder and open <code>index.html</code> locally</li>
-      <li>Clear wipes the data from memory; nothing is stored</li>
-    </ul>
-  </div>
-</section>
-
-<section id="pasteArea" class="paste" hidden>
-  <textarea id="pasteText" spellcheck="false" placeholder="Paste JSON or XML here…"></textarea>
-  <div class="row">
-    <button id="parsePaste" class="btn primary">View</button>
-    <button id="cancelPaste" class="btn">Cancel</button>
-  </div>
-</section>
-
-<main id="viewer" hidden>
-  <div class="toolbar">
-    <span id="meta" class="meta"></span>
-    <div class="spacer"></div>
-    <input id="search" type="search" placeholder="Search keys & values…" autocomplete="off">
-    <span id="hits" class="meta"></span>
-    <button id="prevHit" class="btn sm" title="Previous match (Shift+Enter)">↑</button>
-    <button id="nextHit" class="btn sm" title="Next match (Enter)">↓</button>
-    <button id="expandAll" class="btn sm">Expand all</button>
-    <button id="collapseAll" class="btn sm">Collapse all</button>
-    <div class="tabs" role="tablist">
-      <button class="tab active" data-view="tree" role="tab">Tree</button>
-      <button class="tab" data-view="raw" role="tab">Raw</button>
+<div id="workspace" class="workspace" data-layout="row">
+  <!-- ============ INPUT ============ -->
+  <section id="inputPane" class="pane input-pane" aria-label="Input">
+    <div class="pane-head">
+      <span class="pane-title"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>Input</span>
+      <select id="fmt" class="select" aria-label="Format" title="Format (Auto detects from file name and content)">
+        <option value="auto">Auto-detect</option>
+        <option value="json">JSON</option>
+        <option value="jsonl">JSON Lines</option>
+        <option value="xml">XML</option>
+        <option value="yaml">YAML</option>
+        <option value="csv">CSV</option>
+        <option value="tsv">TSV</option>
+        <option value="toml">TOML</option>
+        <option value="ini">INI / properties</option>
+        <option value="env">.env</option>
+      </select>
+      <div class="spacer"></div>
+      <label class="btn primary" title="Open a file (Ctrl+O)">
+        <svg class="ic" aria-hidden="true"><use href="#i-open"/></svg><span>Open</span>
+        <input id="file" type="file" hidden accept=".json,.jsonl,.ndjson,.geojson,.xml,.svg,.xsd,.xsl,.xslt,.rss,.atom,.plist,.kml,.gpx,.yaml,.yml,.csv,.tsv,.tab,.toml,.ini,.cfg,.conf,.properties,.env,.txt,application/json,text/xml,application/xml,text/csv,text/yaml,text/plain">
+      </label>
+      <button id="sampleBtn" class="btn" type="button" title="Load a sample for the selected format">
+        <svg class="ic" aria-hidden="true"><use href="#i-sample"/></svg><span>Sample</span>
+      </button>
+      <button id="clearBtn" class="btn icon-only" type="button" title="Clear everything from memory" aria-label="Clear">
+        <svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>
+      </button>
     </div>
-  </div>
-  <div id="pathBar" class="pathbar" title="Click to copy">Click a node to see its path</div>
-  <div id="error" class="error" hidden></div>
-  <div id="tree" class="tree" tabindex="0"></div>
-  <pre id="raw" class="raw" hidden></pre>
-</main>
 
-<footer class="foot">Open source · static files only · <a href="https://github.com/yobotn/offline-data-viewer" rel="noopener noreferrer">source</a></footer>
-<script src="app.js?v=3"></script>
+    <div id="dropzone" class="dropzone">
+      <textarea id="src" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Source text. Paste, type or drop a file."></textarea>
+      <div id="dropHint" class="drop-hint" aria-hidden="true">
+        <div class="drop-icon"><svg aria-hidden="true"><use href="#i-upload"/></svg></div>
+        <p class="drop-title">Drop a file here</p>
+        <p class="drop-sub">or paste / type, or click <b>Open</b></p>
+        <ul class="chips">
+          <li>JSON</li><li>JSON Lines</li><li>XML</li><li>YAML</li><li>CSV</li><li>TSV</li><li>TOML</li><li>INI</li><li>.env</li>
+        </ul>
+        <p class="drop-note"><svg class="ic" aria-hidden="true"><use href="#i-wifi-off"/></svg>Read in this tab only. Never uploaded.</p>
+      </div>
+      <div id="dropOverlay" class="drop-overlay" hidden>
+        <svg aria-hidden="true"><use href="#i-upload"/></svg>
+        <span>Release to open locally</span>
+      </div>
+      <div id="bigFile" class="bigfile" hidden>
+        <svg aria-hidden="true"><use href="#i-file"/></svg>
+        <p id="bigFileText"></p>
+        <button id="editBig" class="btn" type="button">Show text anyway</button>
+      </div>
+    </div>
+    <div class="pane-foot">
+      <span id="srcInfo">Empty</span>
+      <span class="foot-note"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>Nothing is stored or sent</span>
+    </div>
+  </section>
+
+  <!-- ============ SPLITTER ============ -->
+  <div id="splitter" class="splitter" role="separator" tabindex="0" aria-label="Resize panes" aria-orientation="vertical" aria-valuemin="15" aria-valuemax="85" aria-valuenow="40" title="Drag to resize · double-click to reset">
+    <svg class="grip" aria-hidden="true"><use href="#i-grip"/></svg>
+  </div>
+
+  <!-- ============ VIEWER ============ -->
+  <section id="viewPane" class="pane view-pane" aria-label="Viewer">
+    <div class="pane-head toolbar">
+      <div class="tabs" role="tablist" aria-label="View">
+        <button class="tab active" data-view="tree" role="tab" aria-selected="true" type="button"><svg class="ic" aria-hidden="true"><use href="#i-tree"/></svg><span>Tree</span></button>
+        <button class="tab" data-view="table" role="tab" aria-selected="false" type="button"><svg class="ic" aria-hidden="true"><use href="#i-table"/></svg><span>Table</span></button>
+        <button class="tab" data-view="text" role="tab" aria-selected="false" type="button"><svg class="ic" aria-hidden="true"><use href="#i-code"/></svg><span>Pretty</span></button>
+      </div>
+      <div class="searchbox">
+        <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+        <input id="search" type="search" placeholder="Search keys & values  ( / )" autocomplete="off" aria-label="Search">
+        <span id="hits" class="hits"></span>
+        <button id="prevHit" class="btn ghost icon-only sm" type="button" title="Previous match (Shift+Enter)" aria-label="Previous match"><svg class="ic" aria-hidden="true"><use href="#i-up"/></svg></button>
+        <button id="nextHit" class="btn ghost icon-only sm" type="button" title="Next match (Enter)" aria-label="Next match"><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button>
+      </div>
+      <div class="tool-group">
+        <button id="expandAll" class="btn icon-only sm" type="button" title="Expand all" aria-label="Expand all"><svg class="ic" aria-hidden="true"><use href="#i-expand"/></svg></button>
+        <button id="collapseAll" class="btn icon-only sm" type="button" title="Collapse all" aria-label="Collapse all"><svg class="ic" aria-hidden="true"><use href="#i-collapse"/></svg></button>
+        <button id="saveBtn" class="btn sm" type="button" title="Save the pretty-printed result to your computer"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg><span id="saveLabel">Save</span></button>
+      </div>
+    </div>
+    <div class="subbar">
+      <span id="meta" class="meta"></span>
+      <button id="pathBar" class="pathbar" type="button" title="Click to copy path" disabled>
+        <svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg><span id="pathText">Select a node to see its path</span>
+      </button>
+    </div>
+    <div id="error" class="error" role="alert" hidden><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg><span id="errorText"></span></div>
+
+    <div class="view-body">
+      <div id="empty" class="empty">
+        <svg class="empty-ic" aria-hidden="true"><use href="#i-tree"/></svg>
+        <p class="empty-title">Nothing to show yet</p>
+        <p>Drop a file on the input pane, paste text, or try a <button id="sampleLink" class="linkbtn" type="button">sample</button>.</p>
+        <ul class="tips">
+          <li><kbd>/</kbd> search · <kbd>Enter</kbd> next match</li>
+          <li><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> move around the tree</li>
+          <li>Drag the divider to resize; switch layout from the top bar</li>
+        </ul>
+      </div>
+      <div id="tree" class="tree" tabindex="0" role="tree" aria-label="Data tree" hidden></div>
+      <div id="table" class="tablewrap" hidden></div>
+      <pre id="text" class="text" hidden></pre>
+    </div>
+  </section>
+</div>
+
+<footer class="foot">
+  <span>Open source (MIT) · static files only · no cookies, no analytics</span>
+  <a href="https://github.com/yobotn/offline-data-viewer" rel="noopener noreferrer" target="_blank"><svg class="ic" aria-hidden="true"><use href="#i-github"/></svg>yobotn/offline-data-viewer</a>
+</footer>
+
+<noscript><p class="noscript">This viewer needs JavaScript. It runs only in your browser and never sends your data anywhere.</p></noscript>
+<script src="parsers.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>
