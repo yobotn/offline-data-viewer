@@ -115,7 +115,9 @@
 
   function parseXMLText(text) {
     // DOMParser never fetches external DTDs/entities and never runs scripts in the parsed document.
-    const d = new DOMParser().parseFromString(text, 'application/xml');
+    // Leading blank lines/spaces before "<?xml ...?>" are technically invalid, but common in real files
+    // (exports, copy/paste). Strip them so the declaration is at the start, as browsers expect.
+    const d = new DOMParser().parseFromString(text.trimStart(), 'application/xml');
     const err = d.getElementsByTagName('parsererror')[0];
     if (err) throw new Error('XML: ' + err.textContent.replace(/^This page contains the following errors:/, '').replace(/Below is a rendering.*$/s, '').trim());
     return xmlToModel(d, null, 0);
