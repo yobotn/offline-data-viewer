@@ -1,6 +1,6 @@
 // Caches the app's own static files so it works with no connection after the first visit.
 // It never caches or sees user data: files are read in the page with FileReader, not fetched.
-const CACHE = 'odv-v2';
+const CACHE = 'odv-v3';
 const FILES = ['./', './index.html', './style.css', './app.js'];
 
 self.addEventListener('install', (e) => {
@@ -14,7 +14,7 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   // Network first so updates arrive; fall back to cache when offline.
   e.respondWith(
-    fetch(e.request).then((res) => {
+    fetch(url.href, { cache: "no-cache" }).then((res) => {
       const copy = res.clone();
       caches.open(CACHE).then((c) => c.put(e.request, copy));
       return res;
