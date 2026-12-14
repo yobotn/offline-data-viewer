@@ -195,7 +195,145 @@
     return cmp(a, b, makeHasher());
   }
 
-  const api = { diff, canonNum };
+  /* ===================== Text (line by line) =====================
+   * diffLines(keysA, keysB) aligns two arrays of line keys and returns ops in file order:
+   *   { op: 'eq' | 'del' | 'add' | 'chg', a: lineIndexInA | null, b: lineIndexInB | null }
+   * 'chg' pairs a removed line with an added one at the same spot (a line that was edited).
+   * Small gaps use an exact LCS; big ones are first split at lines that occur exactly once in both
+   * files (patience anchors), so even very large files align quickly and sensibly.
+   */
+  function diffLines(A, B) {
+    const raw = [];
+    alignLines(A, B, 0, A.length, 0, B.length, raw);
+    return pairRuns(raw);
+  }
+
+  function alignLines(A, B, a0, a1, b0, b1, out) {
+    while (a0 < a1 && b0 < b1 && A[a0] === B[b0]) out.push({ op: 'eq', a: a0++, b: b0++ });
+    const tail = [];
+    while (a1 > a0 && b1 > b0 && A[a1 - 1] === B[b1 - 1]) tail.push({ op: 'eq', a: --a1, b: --b1 });
+    const n = a1 - a0, m = b1 - b0;
+    if (!n || !m) {
+      for (let i = a0; i < a1; i++) out.push({ op: 'del', a: i, b: null });
+      for (let j = b0; j < b1; j++) out.push({ op: 'add', a: null, b: j });
+    } else if ((n + 1) * (m + 1) <= LCS_LIMIT) {
+      lcsLines(A, B, a0, a1, b0, b1, out);
+    } else {
+      const anchors = uniqueAnchors(A, B, a0, a1, b0, b1);
+      if (!anchors.length) {
+        for (let i = a0; i < a1; i++) out.push({ op: 'del', a: i, b: null });
+        for (let j = b0; j < b1; j++) out.push({ op: 'add', a: null, b: j });
+      } else {
+        let pa = a0, pb = b0;
+        for (const [ia, ib] of anchors) {
+          alignLines(A, B, pa, ia, pb, ib, out);
+          out.push({ op: 'eq', a: ia, b: ib });
+          pa = ia + 1; pb = ib + 1;
+        }
+        alignLines(A, B, pa, a1, pb, b1, out);
+      }
+    }
+    for (let k = tail.length - 1; k >= 0; k--) out.push(tail[k]);
+  }
+
+  function lcsLines(A, B, a0, a1, b0, b1, out) {
+    const n = a1 - a0, m = b1 - b0, W = m + 1;
+    const L = new Uint32Array((n + 1) * W);
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) {
+        L[i * W + j] = A[a0 + i] === B[b0 + j] ? L[(i + 1) * W + j + 1] + 1 : Math.max(L[(i + 1) * W + j], L[i * W + j + 1]);
+      }
+    }
+    let i = 0, j = 0;
+    while (i < n && j < m) {
+      if (A[a0 + i] === B[b0 + j]) { out.push({ op: 'eq', a: a0 + i, b: b0 + j }); i++; j++; }
+      else if (L[(i + 1) * W + j] >= L[i * W + j + 1]) { out.push({ op: 'del', a: a0 + i, b: null }); i++; }
+      else { out.push({ op: 'add', a: null, b: b0 + j }); j++; }
+    }
+    for (; i < n; i++) out.push({ op: 'del', a: a0 + i, b: null });
+    for (; j < m; j++) out.push({ op: 'add', a: null, b: b0 + j });
+  }
+
+  // Lines that appear exactly once in each range, kept in an order that is increasing in both files
+  // (longest increasing subsequence), so they can safely be matched to each other.
+  function uniqueAnchors(A, B, a0, a1, b0, b1) {
+    const ca = new Map(), cb = new Map();
+    for (let i = a0; i < a1; i++) { const c = ca.get(A[i]); ca.set(A[i], c === undefined ? i : -1); }
+    for (let j = b0; j < b1; j++) { const c = cb.get(B[j]); cb.set(B[j], c === undefined ? j : -1); }
+    const pairs = [];
+    for (const [k, ia] of ca) { if (ia < 0) continue; const ib = cb.get(k); if (ib !== undefined && ib >= 0) pairs.push([ia, ib]); }
+    pairs.sort((p, q) => p[0] - q[0]);
+    const tails = [], prev = new Array(pairs.length);
+    for (let x = 0; x < pairs.length; x++) {
+      let lo = 0, hi = tails.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (pairs[tails[mid]][1] < pairs[x][1]) lo = mid + 1; else hi = mid; }
+      prev[x] = lo ? tails[lo - 1] : -1;
+      tails[lo] = x;
+    }
+    const res = [];
+    for (let x = tails.length ? tails[tails.length - 1] : -1; x >= 0; x = prev[x]) res.push(pairs[x]);
+    return res.reverse();
+  }
+
+  // Runs of removed + added lines between unchanged ones: pair them up as edited lines.
+  function pairRuns(raw) {
+    const out = [];
+    let dels = [], adds = [];
+    const flush = () => {
+      const k = Math.min(dels.length, adds.length);
+      for (let i = 0; i < k; i++) out.push({ op: 'chg', a: dels[i], b: adds[i] });
+      for (let i = k; i < dels.length; i++) out.push({ op: 'del', a: dels[i], b: null });
+      for (let i = k; i < adds.length; i++) out.push({ op: 'add', a: null, b: adds[i] });
+      dels = []; adds = [];
+    };
+    for (const o of raw) {
+      if (o.op === 'eq') { flush(); out.push(o); }
+      else if (o.op === 'del') dels.push(o.a);
+      else adds.push(o.b);
+    }
+    flush();
+    return out;
+  }
+
+  /* Inside an edited line: which characters differ. Lines are split into words, runs of digits,
+   * spaces and single symbols, so "1.4.2" vs "1.4.3" marks only the last digit.
+   * Returns { a: [[start, end], ...], b: [[start, end], ...] }. */
+  const TOKEN = /\d+|[^\W\d]+|\s+|[^\w\s]/gu;
+  function diffChars(a, b) {
+    const ta = a.match(TOKEN) || [], tb = b.match(TOKEN) || [];
+    const n = ta.length, m = tb.length;
+    if (n * m > 160000) return prefixSuffix(a, b);
+    const W = m + 1;
+    const L = new Uint32Array((n + 1) * W);
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) {
+        L[i * W + j] = ta[i] === tb[j] ? L[(i + 1) * W + j + 1] + 1 : Math.max(L[(i + 1) * W + j], L[i * W + j + 1]);
+      }
+    }
+    const ra = [], rb = [];
+    const mark = (list, s, e) => { if (list.length && list[list.length - 1][1] === s) list[list.length - 1][1] = e; else list.push([s, e]); };
+    let i = 0, j = 0, pa = 0, pb = 0;
+    while (i < n && j < m) {
+      if (ta[i] === tb[j]) { pa += ta[i].length; pb += tb[j].length; i++; j++; }
+      else if (L[(i + 1) * W + j] >= L[i * W + j + 1]) { mark(ra, pa, pa + ta[i].length); pa += ta[i++].length; }
+      else { mark(rb, pb, pb + tb[j].length); pb += tb[j++].length; }
+    }
+    for (; i < n; i++) { mark(ra, pa, pa + ta[i].length); pa += ta[i].length; }
+    for (; j < m; j++) { mark(rb, pb, pb + tb[j].length); pb += tb[j].length; }
+    // Whitespace-only marks are noise.
+    const solid = (s, list) => list.filter(([x, y]) => s.slice(x, y).trim());
+    return { a: solid(a, ra), b: solid(b, rb) };
+  }
+
+  function prefixSuffix(a, b) {
+    let i = 0;
+    while (i < a.length && i < b.length && a[i] === b[i]) i++;
+    let j = 0;
+    while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+    return { a: i < a.length - j ? [[i, a.length - j]] : [], b: i < b.length - j ? [[i, b.length - j]] : [] };
+  }
+
+  const api = { diff, canonNum, diffLines, diffChars };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.ODVDiff = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

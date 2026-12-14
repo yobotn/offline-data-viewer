@@ -76,7 +76,9 @@
         "Resizable side-by-side or stacked panes",
         "Convert any supported format to JSON",
         "Compare two files side by side and see what was added, removed or changed, even across formats",
+        "Compare as data or as text, line by line with character-level highlights",
         "Hide values and copy the differences for an AI assistant",
+        "Optional guided tour",
         "Installable and works offline"
       ],
       "author": { "@type": "Person", "name": "yobotn", "url": "https://github.com/yobotn" },
@@ -95,7 +97,7 @@
 }
 </script>
 
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 
@@ -132,6 +134,11 @@
     <symbol id="i-fs-exit" viewBox="0 0 24 24"><path d="M9 4v4a1 1 0 0 1-1 1H4M20 9h-4a1 1 0 0 1-1-1V4M15 20v-4a1 1 0 0 1 1-1h4M4 15h4a1 1 0 0 1 1 1v4"/></symbol>
     <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7.5V19l-4-2v-4.5L4 5Z"/></symbol>
     <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="m3 3 18 18"/><path d="M10.6 6.1c.5-.1.9-.1 1.4-.1 5 0 8.5 4.5 9.5 6-.5.8-1.6 2.3-3.2 3.6M6.4 7.6C4.6 8.9 3.2 10.7 2.5 12c1 1.5 4.5 6 9.5 6 1.6 0 3-.4 4.3-1.1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+    <symbol id="i-data" viewBox="0 0 24 24"><path d="M8 4c-2 0-3 1-3 3v2.5c0 1-1 2-2 2.5 1 .5 2 1.5 2 2.5V17c0 2 1 3 3 3M16 4c2 0 3 1 3 3v2.5c0 1 1 2 2 2.5-1 .5-2 1.5-2 2.5V17c0 2-1 3-3 3"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M4 6h16M4 10h16M4 14h10M4 18h13"/></symbol>
+    <symbol id="i-space" viewBox="0 0 24 24"><path d="M4 9v5h16V9"/></symbol>
+    <symbol id="i-case" viewBox="0 0 24 24"><path d="M2.5 18 7 6l4.5 12M4.1 14h5.8"/><circle cx="17.5" cy="15" r="3"/><path d="M20.5 11.5V18"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.7M12 17h.01"/></symbol>
     <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="7" r="1" fill="currentColor"/><circle cx="15" cy="7" r="1" fill="currentColor"/><circle cx="9" cy="12" r="1" fill="currentColor"/><circle cx="15" cy="12" r="1" fill="currentColor"/><circle cx="9" cy="17" r="1" fill="currentColor"/><circle cx="15" cy="17" r="1" fill="currentColor"/></symbol>
   </defs>
 </svg>
@@ -145,6 +152,9 @@
     <svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg><span>100% local</span>
   </span>
   <div class="spacer"></div>
+  <button id="tourBtn" class="btn icon-only" type="button" title="Take a quick tour" aria-label="Take a quick tour">
+    <svg class="ic" aria-hidden="true"><use href="#i-help"/></svg>
+  </button>
   <button id="layoutBtn" class="btn icon-only" type="button" title="Switch to stacked layout" aria-label="Switch layout">
     <svg class="ic" aria-hidden="true"><use href="#i-rows"/></svg>
   </button>
@@ -242,12 +252,18 @@
       </div>
       </div>
       <div id="cmpTools" class="tooltray" hidden>
-        <div class="seg" role="group" aria-label="Compare layout">
+        <div id="cmpBySeg" class="seg" role="group" aria-label="Compare by">
+          <button id="cmpByData" class="segbtn" type="button" aria-pressed="true" title="Compare the data: key order and formatting don't count"><svg class="ic" aria-hidden="true"><use href="#i-data"/></svg><span>Data</span></button>
+          <button id="cmpByText" class="segbtn" type="button" aria-pressed="false" title="Compare the text line by line, marking the exact characters that changed"><svg class="ic" aria-hidden="true"><use href="#i-text"/></svg><span>Text</span></button>
+        </div>
+        <div id="cmpLayoutSeg" class="seg" role="group" aria-label="Compare layout">
           <button id="cmpModeSide" class="segbtn" type="button" aria-pressed="true" title="A and B side by side, scrolling together"><svg class="ic" aria-hidden="true"><use href="#i-cols"/></svg><span>Side by side</span></button>
           <button id="cmpModeTree" class="segbtn" type="button" aria-pressed="false" title="Only the list of changes, as a tree"><svg class="ic" aria-hidden="true"><use href="#i-tree"/></svg><span>Changes</span></button>
         </div>
         <button id="cmpOnly" class="btn sm tgl" type="button" aria-pressed="false" title="Only changes: fold away the parts that are the same in A and B"><svg class="ic" aria-hidden="true"><use href="#i-filter"/></svg><span>Only changes</span></button>
         <button id="cmpMask" class="btn sm tgl" type="button" aria-pressed="false" title="Hide values: show each value's type instead of the value, on screen and when copying"><svg class="ic" aria-hidden="true"><use href="#i-eye-off"/></svg><span>Hide values</span></button>
+        <button id="cmpWs" class="btn sm tgl" type="button" aria-pressed="false" title="Ignore whitespace: spaces, tabs and indentation don't count" hidden><svg class="ic" aria-hidden="true"><use href="#i-space"/></svg><span>Ignore spaces</span></button>
+        <button id="cmpCase" class="btn sm tgl" type="button" aria-pressed="false" title="Ignore case: A and a count as the same" hidden><svg class="ic" aria-hidden="true"><use href="#i-case"/></svg><span>Ignore case</span></button>
         <div class="spacer"></div>
         <button id="cmpPrev" class="btn icon-only sm" type="button" title="Previous change (Shift+N)" aria-label="Previous change"><svg class="ic" aria-hidden="true"><use href="#i-up"/></svg></button>
         <button id="cmpNext" class="btn icon-only sm" type="button" title="Next change (N)" aria-label="Next change"><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button>
@@ -282,6 +298,7 @@
           <li>Drag the divider to resize; switch layout from the top bar</li>
           <li><b>Compare</b> tab: diff two files, even JSON against YAML</li>
           <li><kbd>F</kbd> full screen</li>
+          <li>New here? <button id="tourLink" class="linkbtn" type="button">Take the tour</button></li>
         </ul>
       </div>
       <div id="tree" class="tree" tabindex="0" role="tree" aria-label="Data tree" hidden></div>
@@ -295,7 +312,7 @@
           <div class="cmp-intro">
             <div class="drop-icon"><svg aria-hidden="true"><use href="#i-compare"/></svg></div>
             <p class="drop-title">Compare with a second file</p>
-            <p class="drop-sub">The document in the input pane is <b>A</b>. Drop, open or paste <b>B</b> here to see what was added, removed or changed. Formats can differ: JSON, YAML, TOML, CSV, INI and .env all compare with each other.</p>
+            <p class="drop-sub">The document in the input pane is <b>A</b>. Drop, open or paste <b>B</b> here to see what was added, removed or changed. Compare the data (formats can differ, e.g. JSON against YAML) or the text, line by line.</p>
             <div class="cmp-actions">
               <label class="btn primary" title="Open file B">
                 <svg class="ic" aria-hidden="true"><use href="#i-open"/></svg><span>Open B</span>
@@ -330,8 +347,8 @@
 
 
 <noscript><p class="noscript">This viewer needs JavaScript. It runs only in your browser and never sends your data anywhere.</p></noscript>
-<script src="parsers.js?v=8"></script>
-<script src="diff.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<script src="parsers.js?v=9"></script>
+<script src="diff.js?v=9"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

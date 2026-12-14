@@ -1,7 +1,7 @@
 // Caches the app's own static files so it opens with no connection after the first visit.
 // It never sees user data: files are read in the page with FileReader, not fetched.
-const CACHE = 'odv-v8';
-const FILES = ['./', './index.html', './style.css?v=8', './parsers.js?v=8', './diff.js?v=8', './app.js?v=8', './favicon.svg', './icon-192.png', './manifest.webmanifest'];
+const CACHE = 'odv-v9';
+const FILES = ['./', './index.html', './style.css?v=9', './parsers.js?v=9', './diff.js?v=9', './app.js?v=9', './favicon.svg', './icon-192.png', './manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

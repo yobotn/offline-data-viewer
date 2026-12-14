@@ -305,6 +305,31 @@ body.maxview .view-pane { position: fixed; inset: 0; z-index: 50; border: 0; bor
 .gaprow .sc { background: var(--panel-2); }
 .gaprow:hover .summary { color: var(--accent); }
 .side .tog { width: 14px; }
+/* Text rows: line number, change mark, then the line as written. */
+.sc.tx { padding-left: 64px; tab-size: 4; }
+.sc.tx .ln { position: absolute; left: 0; width: 40px; text-align: right; color: var(--muted); opacity: .75; user-select: none; }
+.sc.tx .sg { left: 46px; }
+.sc.tx.L .hl { background: color-mix(in srgb, var(--del) 32%, transparent); }
+.sc.tx.R .hl { background: color-mix(in srgb, var(--add) 32%, transparent); }
+.gaprow .sc.tx { padding-left: 64px; }
+
+/* Guided tour */
+.tour { position: fixed; inset: 0; z-index: 100; }
+.tour-spot {
+  position: fixed; border-radius: 10px; pointer-events: none;
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 9999px rgb(8 10 16 / .55);
+  transition: left .2s ease, top .2s ease, width .2s ease, height .2s ease;
+}
+.tour-tip {
+  position: fixed; padding: 14px 16px 12px; border-radius: 12px;
+  background: var(--panel); color: var(--fg); border: 1px solid var(--line-strong);
+  box-shadow: 0 12px 32px rgb(0 0 0 / .28); transition: left .2s ease, top .2s ease;
+}
+.tour-count { margin: 0; font-size: 11px; font-weight: 600; color: var(--accent); letter-spacing: .02em; }
+.tour-tip h2 { margin: 3px 0 6px; font-size: 15px; line-height: 1.3; letter-spacing: -.01em; }
+.tour-text { margin: 0 0 14px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.tour-nav { display: flex; align-items: center; gap: 8px; }
+
 .ab { font: 700 11px/1 var(--mono); padding: 3px 6px; border-radius: 5px; }
 .ab-a { background: var(--del-soft); color: var(--del); }
 .ab-b { background: var(--add-soft); color: var(--add); }

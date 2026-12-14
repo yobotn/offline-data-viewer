@@ -21,7 +21,8 @@
     empty: $('empty'), tree: $('tree'), table: $('table'), text: $('text'),
     compare: $('compare'), treeTools: $('treeTools'), cmpTools: $('cmpTools'), cmpInfo: $('cmpInfo'),
     cmpModeSide: $('cmpModeSide'), cmpModeTree: $('cmpModeTree'), cmpMask: $('cmpMask'), cmpCopy: $('cmpCopy'), cmpCopyLabel: $('cmpCopyLabel'),
-    fsBtn: $('fsBtn'),
+    fsBtn: $('fsBtn'), tourBtn: $('tourBtn'), tourLink: $('tourLink'),
+    cmpByData: $('cmpByData'), cmpByText: $('cmpByText'), cmpLayoutSeg: $('cmpLayoutSeg'), cmpWs: $('cmpWs'), cmpCase: $('cmpCase'),
     cmpSide: $('cmpSide'), sideBody: $('sideBody'), sideAName: $('sideAName'), sideBName: $('sideBName'),
     cmpAName: $('cmpAName'), cmpBName: $('cmpBName'), cmpStats: $('cmpStats'),
     cmpOnly: $('cmpOnly'), cmpPrev: $('cmpPrev'), cmpNext: $('cmpNext'), cmpEdit: $('cmpEdit'), cmpSwap: $('cmpSwap'), cmpClear: $('cmpClear'),
@@ -75,6 +76,15 @@
   let sideRows = [];        // flat list of aligned rows for the side-by-side view
   let sideIndex = new Map(); // diff node -> first row index
   let sideBuilt = null;
+  let cmpBy = 'data';       // 'data': compare meaning | 'text': compare the files line by line
+  let textWs = false;       // text mode: ignore whitespace
+  let textCase = false;     // text mode: ignore case
+  let txt = null;           // text diff: { A, B, ops, hunks, add, del, chg }
+  let txtRowOfOp = new Map();
+  let txtGapsOpen = new Set();
+  let txtSel = null;        // selected op index in text mode
+  let cmpParseErr = '';     // why B could not be read as data
+  let cmpOfferText = false; // the data comparison is impossible; suggest text
 
   /* ====================== Model ======================
    * node: { k: key/tag, t: type, v: primitive value, c: children[], a: attrs[[name,val]], p: parent, i: index,
@@ -417,7 +427,10 @@
 
   function updatePathBar() {
     let p = null, note = '';
-    if (view === 'compare') {
+    if (view === 'compare' && cmpBy === 'text') {
+      const o = txt && txtSel != null ? txt.ops[txtSel] : null;
+      if (o) p = [o.a != null ? `A line ${o.a + 1}` : '', o.b != null ? `B line ${o.b + 1}` : ''].filter(Boolean).join(' · ');
+    } else if (view === 'compare') {
       const d = cmpSel;
       if (d && doc && cmpDoc) {
         if (d.a) p = pathOf(d.a, doc.format);
@@ -425,7 +438,7 @@
       }
     } else if (selected) p = pathOf(selected);
     els.pathBar._path = p;
-    els.pathText.textContent = p ? p + note : (view === 'compare' ? 'Select a difference to see its path' : 'Select a node to see its path');
+    els.pathText.textContent = p ? p + note : (view === 'compare' ? (cmpBy === 'text' ? 'Select a line to see where it is' : 'Select a difference to see its path') : 'Select a node to see its path');
     els.pathBar.disabled = !p;
   }
 
@@ -766,7 +779,7 @@
     els.clearBtn.disabled = len === 0;
     if (!len) { els.srcInfo.textContent = 'Empty'; return; }
     let lines = 1;
-    if (len < 20 * 1024 * 1024) for (let i = 0; i < len; i++) if (srcText.charCodeAt(i) === 10) lines++;
+    if (len < 20 * 1024 * 1024) lines = splitLinesCount(srcText);
     els.srcInfo.textContent = `${srcName ? srcName + ' · ' : ''}${lines.toLocaleString()} lines · ${len.toLocaleString()} chars`;
   }
 
@@ -812,9 +825,9 @@
     try {
       const parsed = parse(text, name, els.cmpFmt.value);
       if (parsed) cmpDoc = { format: parsed.format, root: parsed.root, count: countNodes(parsed.root) };
-      else if (text.trim()) err = 'B is empty.';
     } catch (e) { err = e.message; }
-    showCmpError(err);
+    cmpParseErr = err;
+    showCmpError('');
     cmpStale = true;
   }
 
@@ -822,7 +835,7 @@
     els.cmpSrc.value = text.length <= BIG_TEXT ? text : '';
     els.cmpSrc.placeholder = text.length <= BIG_TEXT ? '…or paste B here' : `${name} is loaded (too large to show here). Paste to replace it.`;
     setB(text, name);
-    cmpEditing = !cmpDoc;
+    cmpEditing = !text.trim();
     if (view === 'compare') renderCompare();
   }
 
@@ -830,7 +843,7 @@
     const text = els.cmpSrc.value;
     if (!text.trim()) { showCmpError('Paste the text of B first, or open a file.'); return; }
     setB(text, 'pasted text');
-    cmpEditing = !cmpDoc;
+    cmpEditing = false;
     renderCompare();
   }
 
@@ -838,6 +851,7 @@
     cmpText = ''; cmpName = ''; cmpDoc = null; cmpRoot = null; cmpRendered = null; cmpMsg = '';
     sideBuilt = null; sideRows = []; sideIndex = new Map(); els.sideBody.textContent = '';
     cmpChanges = []; cmpIdx = -1; cmpSel = null; cmpEditing = false; cmpStale = true;
+    txt = null; txtSel = null; cmpParseErr = ''; cmpOfferText = false;
     els.cmpSrc.value = ''; els.cmpSrc.placeholder = '…or paste B here';
     els.cmpFmt.value = 'auto';
     els.cmpTree.textContent = '';
@@ -849,9 +863,22 @@
     cmpStale = false;
     cmpRoot = null; cmpRendered = null; cmpMsg = ''; cmpChanges = []; cmpIdx = -1; cmpSel = null;
     sideBuilt = null; sideRows = []; sideIndex = new Map();
-    if (!doc || !cmpDoc) return;
+    txt = null; txtSel = null; txtGapsOpen = new Set(); cmpOfferText = false;
+    if (!srcText.trim() || !cmpText.trim()) return;
+    if (cmpBy === 'text') { computeText(); return; }
+    if (!doc) {
+      cmpMsg = `A can't be read as data${els.errorText.textContent ? ` (${els.errorText.textContent.split('\n')[0]})` : ''}.`;
+      cmpOfferText = true;
+      return;
+    }
+    if (!cmpDoc) {
+      cmpMsg = `B can't be read as data${cmpParseErr ? ` (${cmpParseErr.split('\n')[0]})` : ''}.`;
+      cmpOfferText = true;
+      return;
+    }
     if ((doc.format === 'xml') !== (cmpDoc.format === 'xml')) {
-      cmpMsg = `A is ${FORMATS[doc.format]} and B is ${FORMATS[cmpDoc.format]}. XML can only be compared with XML; every other format compares with each other.`;
+      cmpMsg = `A is ${FORMATS[doc.format]} and B is ${FORMATS[cmpDoc.format]}. As data, XML only compares with XML.`;
+      cmpOfferText = true;
       return;
     }
     try { cmpRoot = window.ODVDiff.diff(doc.root, cmpDoc.root); } catch (e) { cmpMsg = 'Could not compare: ' + e.message; return; }
@@ -859,6 +886,53 @@
     const walk = (d) => { if (d.kind === 'mod') { d.open = true; d.c.forEach(walk); } else if (d.kind !== 'eq') cmpChanges.push(d); };
     walk(cmpRoot);
     cmpRoot.open = true;
+  }
+
+  const splitLines = (t) => {
+    const L = t.replace(/^\uFEFF/, '').split(/\r?\n/);
+    if (L.length > 1 && L[L.length - 1] === '') L.pop();
+    return L;
+  };
+
+  function computeText() {
+    const A = splitLines(srcText), B = splitLines(cmpText);
+    const key = (l) => { const k = textWs ? l.replace(/\s+/g, ' ').trim() : l; return textCase ? k.toLowerCase() : k; };
+    const ops = window.ODVDiff.diffLines(A.map(key), B.map(key));
+    const t = { A, B, ops, hunks: [], add: 0, del: 0, chg: 0 };
+    ops.forEach((o, i) => {
+      if (o.op === 'eq') return;
+      t[o.op]++;
+      if (i === 0 || ops[i - 1].op === 'eq') t.hunks.push(i);
+    });
+    txt = t;
+    cmpChanges = t.hunks;
+  }
+
+  /* Hide values in text mode. Best effort without parsing: keys (before ':' or '='), tag and attribute
+   * names, and punctuation stay; quoted strings, numbers, words after a key, XML text and comments
+   * are replaced by their kind. */
+  const KEY_PART = /^(\s*(?:-\s+)?(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^\s:=#;,"'{}[\]<>][^:=#;"'{}[\]]*?)\s*(?::(?!\/\/)|=))/;
+  function maskRest(t) {
+    return t.replace(/("(?:[^"\\]|\\.)*"|'[^']*')|([^\s,{}[\]:;=]+)/g, (m, str, word) => {
+      if (str) return MASK.str;
+      if (/^(true|false|null|~)$/i.test(word)) return word;
+      if (/^[-+]?(\d[\d_]*\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(word)) return MASK.num;
+      return MASK.str;
+    }).replace(/‹text›(\s+‹text›)+/g, MASK.str);
+  }
+  function maskLine(line) {
+    const t = line.trim();
+    if (!t) return line;
+    if (/^(#|;|\/\/)/.test(t)) return line.slice(0, line.indexOf(t[0])) + t.match(/^(#|;|\/\/)/)[0] + ' ' + MASK.comment;
+    if (t[0] === '<') {
+      return line
+        .replace(/<!--[\s\S]*?-->/g, `<!-- ${MASK.comment} -->`)
+        .replace(/=\s*("[^"]*"|'[^']*')/g, `="${MASK.str}"`)
+        .replace(/>([^<]*\S[^<]*)</g, `>${MASK.str}<`)
+        .replace(/>([^<]*\S[^<]*)$/, `>${MASK.str}`);
+    }
+    const k = KEY_PART.exec(line);
+    return k ? k[1] + maskRest(line.slice(k[1].length)) : maskRest(line);
   }
 
   // Children of a diff node. Unchanged / added / removed subtrees are expanded lazily from the model.
@@ -1034,55 +1108,90 @@
   function updateCmpStats() {
     const box = els.cmpStats;
     box.textContent = '';
-    if (!cmpRoot) return;
-    if (cmpRoot.kind === 'eq') { box.appendChild(span('c-same', 'Identical')); box.title = ''; return; }
+    const res = activeDiff();
+    if (!res) return;
+    const text = cmpBy === 'text';
+    if (text ? !res.hunks.length : res.kind === 'eq') { box.appendChild(span('c-same', 'Identical')); box.title = ''; return; }
     const stat = (cls, sign, n, word) => {
       if (!n) return;
       const s = span(cls, sign + n.toLocaleString());
       s.appendChild(span('w', ' ' + word));
       box.appendChild(s);
     };
-    stat('c-add', '+', cmpRoot.add, 'added');
-    stat('c-del', '−', cmpRoot.del, 'removed');
-    stat('c-chg', '~', cmpRoot.chg, 'changed');
-    box.title = `${cmpRoot.add} added, ${cmpRoot.del} removed, ${cmpRoot.chg} changed`;
+    stat('c-add', '+', res.add, 'added');
+    stat('c-del', '−', res.del, 'removed');
+    stat('c-chg', '~', res.chg, 'changed');
+    box.title = `${res.add} ${text ? 'lines ' : ''}added, ${res.del} removed, ${res.chg} changed`;
     if (cmpIdx >= 0) box.appendChild(span('summary', `${cmpIdx + 1}/${cmpChanges.length.toLocaleString()}`));
   }
 
   function renderCompare() {
     if (cmpStale) computeCompare();
-    const hasB = !!cmpDoc;
+    const text = cmpBy === 'text';
+    const hasB = !!cmpText.trim();
     const loading = !hasB || cmpEditing;
     els.cmpLoad.hidden = !loading;
     els.cmpCancel.hidden = !hasB;
     els.cmpInfo.hidden = !hasB || loading;
-    els.cmpAName.textContent = doc ? `${srcName || 'Untitled'} · ${FORMATS[doc.format]}` : 'empty';
-    els.cmpBName.textContent = hasB ? `${cmpName || 'Untitled'} · ${FORMATS[cmpDoc.format]}` : '';
+    const label = (name, d, t) => `${name || 'Untitled'} · ${text ? `${splitLinesCount(t).toLocaleString()} lines` : d ? FORMATS[d.format] : 'not readable'}`;
+    els.cmpAName.textContent = srcText ? label(srcName, doc, srcText) : 'empty';
+    els.cmpBName.textContent = hasB ? label(cmpName, cmpDoc, cmpText) : '';
     els.sideAName.textContent = els.cmpAName.textContent;
     els.sideBName.textContent = els.cmpBName.textContent;
+    const res = activeDiff();
     let note = '';
-    if (!doc) note = loading ? 'A is empty: put the first file in the input pane too.' : 'A is empty. Load the first file in the input pane.';
-    else if (!loading && cmpMsg) note = cmpMsg;
-    else if (!loading && cmpRoot && cmpRoot.kind === 'eq') note = 'No differences: A and B hold the same data. Key order and number formatting (1 vs 1.0) are ignored.';
+    if (!srcText.trim()) note = loading ? 'A is empty: put the first file in the input pane too.' : 'A is empty. Load the first file in the input pane.';
+    else if (!loading && !res && cmpMsg) note = cmpMsg;
+    else if (!loading && res && text && !res.hunks.length) {
+      note = 'No differences: the two texts are the same' + (textWs || textCase ? ` (ignoring ${[textWs && 'whitespace', textCase && 'case'].filter(Boolean).join(' and ')})` : '') + '.';
+    } else if (!loading && res && !text && res.kind === 'eq') note = 'No differences: A and B hold the same data. Key order and number formatting (1 vs 1.0) are ignored. Switch to Text to compare the files line by line.';
     els.cmpNote.textContent = note;
+    if (note && !res && cmpOfferText && !loading) {
+      els.cmpNote.appendChild(document.createTextNode(' '));
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'linkbtn'; b.textContent = 'Compare as text instead';
+      b.addEventListener('click', () => setCmpBy('text'));
+      els.cmpNote.appendChild(b);
+    }
     els.cmpNote.hidden = !note;
-    const side = cmpMode === 'side';
-    const show = !loading && !!cmpRoot;
-    els.cmpTree.hidden = !show || side;
-    els.cmpSide.hidden = !show || !side;
+    const useSide = text || cmpMode === 'side';
+    const show = !loading && !!res;
+    els.cmpTree.hidden = !show || useSide;
+    els.cmpSide.hidden = !show || !useSide;
+    els.cmpLayoutSeg.hidden = text;
+    els.cmpWs.hidden = !text;
+    els.cmpCase.hidden = !text;
     [els.cmpPrev, els.cmpNext].forEach((b) => { b.disabled = !show || !cmpChanges.length; });
     [els.cmpOnly, els.cmpMask, els.cmpCopy, els.cmpModeSide, els.cmpModeTree].forEach((b) => { b.disabled = !show; });
+    [els.cmpByData, els.cmpByText, els.cmpWs, els.cmpCase].forEach((b) => { b.disabled = loading; });
     els.cmpSwap.disabled = !doc && !srcText;
-    if (show && !side && cmpRendered !== cmpRoot) renderCmpTree();
-    if (show && side) { if (sideBuilt !== cmpRoot) buildSide(); renderSideWindow(); }
+    if (show && !useSide && cmpRendered !== cmpRoot) renderCmpTree();
+    if (show && useSide) { if (sideBuilt !== res) buildSide(); renderSideWindow(); }
     updateCmpStats();
     refreshTools();
+    queueFit();
+  }
+
+  function splitLinesCount(t) {
+    let n = 1;
+    for (let i = 0; i < t.length; i++) if (t.charCodeAt(i) === 10) n++;
+    return t.endsWith('\n') ? n - 1 : n;
+  }
+
+  function setCmpBy(m) {
+    cmpBy = m;
+    prefs.cmpBy = m; savePrefs();
+    cmpStale = true;
+    syncCmpTools();
+    if (view === 'compare') renderCompare();
+    updatePathBar();
   }
 
   function gotoChange(i) {
     if (!cmpChanges.length) return;
     cmpIdx = (i + cmpChanges.length) % cmpChanges.length;
     const d = cmpChanges[cmpIdx];
+    if (cmpBy === 'text') { revealText(d); updateCmpStats(); return; }
     if (cmpMode === 'side') { revealSide(d); updateCmpStats(); return; }
     let redraw = false;
     for (let x = d.p; x; x = x.p) if (!x.open) { x.open = true; redraw = true; }
@@ -1149,9 +1258,102 @@
     sidePush(d, depth, 'close', d.kind);
   }
 
+  const activeDiff = () => (cmpBy === 'text' ? txt : cmpRoot);
+
   function buildSide() {
-    sideRows = []; sideIndex = new Map(); sideBuilt = cmpRoot;
+    sideRows = []; sideIndex = new Map(); sideBuilt = activeDiff();
+    if (cmpBy === 'text') { if (txt) buildTextRows(); return; }
     if (cmpRoot) sideEmit(cmpRoot, 0);
+  }
+
+  // Text rows: one per line pair. "Only changes" keeps 3 lines of context around each change and folds
+  // the rest into "⋯ N unchanged lines" rows (click one to open it).
+  function buildTextRows() {
+    const ops = txt.ops, CTX = 3;
+    txtRowOfOp = new Map();
+    const push = (i) => { txtRowOfOp.set(i, sideRows.length); sideRows.push({ t: 1, i, k: ops[i].op }); };
+    if (!sideOnly) { for (let i = 0; i < ops.length; i++) push(i); return; }
+    const near = new Uint8Array(ops.length);
+    for (let i = 0; i < ops.length; i++) {
+      if (ops[i].op === 'eq') continue;
+      for (let j = Math.max(0, i - CTX); j <= Math.min(ops.length - 1, i + CTX); j++) near[j] = 1;
+    }
+    let i = 0;
+    while (i < ops.length) {
+      if (near[i]) { push(i++); continue; }
+      let j = i;
+      while (j < ops.length && !near[j]) j++;
+      if (j - i < 2 || txtGapsOpen.has(i)) for (let x = i; x < j; x++) push(x);
+      else sideRows.push({ t: 1, part: 'gap', k: 'eq', gap: j - i, from: i, depth: 0 });
+      i = j;
+    }
+  }
+
+  function textCellEl(text, lineIdx, side, kind, ranges) {
+    const el = document.createElement('div');
+    const mark = side === 'L' ? (kind === 'del' ? '−' : kind === 'chg' ? '~' : '') : (kind === 'add' ? '+' : kind === 'chg' ? '~' : '');
+    el.className = 'sc tx ' + side + (text == null ? ' fill' : '') + (mark ? ' x-' + kind : '');
+    if (text == null) return el;
+    const ln = document.createElement('span');
+    ln.className = 'ln';
+    ln.textContent = String(lineIdx + 1);
+    el.appendChild(ln);
+    const g = document.createElement('span');
+    g.className = 'sg';
+    g.textContent = mark;
+    el.appendChild(g);
+    const shown = cmpMask ? maskLine(text) : text;
+    if (ranges && ranges.length && !cmpMask) {
+      let at = 0;
+      for (const [x, y] of ranges) {
+        if (x > at) el.appendChild(document.createTextNode(shown.slice(at, x)));
+        const h = document.createElement('span');
+        h.className = 'hl';
+        h.textContent = shown.slice(x, y);
+        el.appendChild(h);
+        at = y;
+      }
+      if (at < shown.length) el.appendChild(document.createTextNode(shown.slice(at)));
+    } else el.appendChild(document.createTextNode(shown));
+    if (shown.length > 60) el.title = shown.length > 2000 ? shown.slice(0, 2000) + '…' : shown;
+    return el;
+  }
+
+  function textRowEl(i) {
+    const row = sideRows[i];
+    const el = document.createElement('div');
+    el.className = 'srow k-' + row.k;
+    el.style.top = (i * RH) + 'px';
+    el._i = i;
+    if (row.part === 'gap') {
+      el.classList.add('gaprow');
+      for (const side of ['L', 'R']) {
+        const c = document.createElement('div');
+        c.className = 'sc tx ' + side;
+        c.appendChild(span('summary', `⋯ ${row.gap.toLocaleString()} unchanged line${row.gap === 1 ? '' : 's'}`));
+        el.appendChild(c);
+      }
+      el.title = 'Show these lines';
+      return el;
+    }
+    const o = txt.ops[row.i];
+    if (row.i === txtSel) el.classList.add('sel');
+    const ta = o.a != null ? txt.A[o.a] : null, tb = o.b != null ? txt.B[o.b] : null;
+    if (o.op === 'chg' && !o.h) o.h = window.ODVDiff.diffChars(ta, tb);
+    el.appendChild(textCellEl(ta, o.a, 'L', o.op, o.h && o.h.a));
+    el.appendChild(textCellEl(tb, o.b, 'R', o.op, o.h && o.h.b));
+    return el;
+  }
+
+  function revealText(opIdx) {
+    if (sideBuilt !== txt) buildSide();
+    let r = txtRowOfOp.get(opIdx);
+    if (r === undefined) { sideOnly = false; syncCmpTools(); buildSide(); r = txtRowOfOp.get(opIdx) || 0; }
+    const box = els.cmpSide;
+    box.scrollTop = Math.max(0, els.sideBody.offsetTop + r * RH - box.clientHeight / 2 + RH);
+    txtSel = opIdx;
+    updatePathBar();
+    renderSideWindow();
   }
 
   // One cell: [{cls, text}] parts plus the index of the part holding the value (for highlighting).
@@ -1291,7 +1493,7 @@
     const start = Math.max(0, Math.floor(top / RH) - 15);
     const end = Math.min(sideRows.length, start + Math.ceil(box.clientHeight / RH) + 30);
     const frag = document.createDocumentFragment();
-    for (let i = start; i < end; i++) frag.appendChild(sideRowEl(i));
+    for (let i = start; i < end; i++) frag.appendChild(sideRows[i].t ? textRowEl(i) : sideRowEl(i));
     body.textContent = '';
     body.appendChild(frag);
   }
@@ -1307,7 +1509,7 @@
   function revealSide(d) {
     let changed = false;
     for (let x = d.p; x; x = x.p) if (!x.open) { x.open = true; changed = true; }
-    if (changed || sideBuilt !== cmpRoot) buildSide();
+    if (changed || sideBuilt !== activeDiff()) buildSide();
     let x = d;
     while (x && !sideIndex.has(x)) x = x.p; // attributes and element text sit on their element's line
     const i = x ? sideIndex.get(x) : 0;
@@ -1331,7 +1533,11 @@
     const side = cmpMode === 'side';
     els.cmpModeSide.setAttribute('aria-pressed', side ? 'true' : 'false');
     els.cmpModeTree.setAttribute('aria-pressed', side ? 'false' : 'true');
-    els.cmpOnly.setAttribute('aria-pressed', (side ? sideOnly : onlyChanges) ? 'true' : 'false');
+    els.cmpOnly.setAttribute('aria-pressed', (side || cmpBy === 'text' ? sideOnly : onlyChanges) ? 'true' : 'false');
+    els.cmpByData.setAttribute('aria-pressed', cmpBy === 'data' ? 'true' : 'false');
+    els.cmpByText.setAttribute('aria-pressed', cmpBy === 'text' ? 'true' : 'false');
+    els.cmpWs.setAttribute('aria-pressed', textWs ? 'true' : 'false');
+    els.cmpCase.setAttribute('aria-pressed', textCase ? 'true' : 'false');
     els.cmpMask.setAttribute('aria-pressed', cmpMask ? 'true' : 'false');
     els.cmpCopy.title = cmpMask
       ? 'Copy the list of changes for an AI assistant. Values are hidden: only paths, types and what changed.'
@@ -1410,11 +1616,49 @@
     });
   }
 
+  function aiTextReport() {
+    const t = txt, MAX_LINES = 3000;
+    const show = (l) => (cmpMask ? maskLine(l) : l);
+    const out = [];
+    out.push('Line-by-line differences between two text files.');
+    out.push(`A (before): ${srcName || 'Untitled'}, ${t.A.length} lines`);
+    out.push(`B (after): ${cmpName || 'Untitled'}, ${t.B.length} lines`);
+    out.push(`Summary: ${t.add} lines added, ${t.del} removed, ${t.chg} changed, in ${t.hunks.length} place${t.hunks.length === 1 ? '' : 's'}.`);
+    if (textWs || textCase) out.push(`Ignored: ${[textWs && 'whitespace', textCase && 'upper/lower case'].filter(Boolean).join(' and ')}.`);
+    if (cmpMask) out.push('Values are hidden on purpose; they are replaced by their kind, e.g. ‹text› or ‹number›.');
+    out.push('Each block starts with "@@ A line X, B line Y". "-" lines are only in A, "+" lines only in B, "  " lines are unchanged context.');
+    out.push('');
+    let used = 0, h = 0;
+    for (; h < t.hunks.length && used < MAX_LINES; h++) {
+      let i = t.hunks[h], end = i;
+      while (end < t.ops.length && t.ops[end].op !== 'eq') end++;
+      const first = t.ops[i];
+      const before = i > 0 ? t.ops[i - 1] : null;
+      const aLine = first.a != null ? first.a + 1 : (before ? before.a + 2 : 1);
+      const bLine = first.b != null ? first.b + 1 : (before ? before.b + 2 : 1);
+      out.push(`@@ A line ${aLine}, B line ${bLine}`);
+      if (before) out.push('  ' + show(t.A[before.a]));
+      const minus = [], plus = [];
+      for (let x = i; x < end; x++) {
+        const o = t.ops[x];
+        if (o.a != null) minus.push('- ' + show(t.A[o.a]));
+        if (o.b != null) plus.push('+ ' + show(t.B[o.b]));
+      }
+      out.push(...minus, ...plus);
+      if (end < t.ops.length) out.push('  ' + show(t.A[t.ops[end].a]));
+      out.push('');
+      used += minus.length + plus.length + 3;
+    }
+    if (h < t.hunks.length) out.push(`… and ${(t.hunks.length - h).toLocaleString()} more changed places not listed.`);
+    return out.join('\n');
+  }
+
   function copyForAI() {
-    if (!cmpRoot || !doc || !cmpDoc) return;
-    const n = cmpChanges.length;
-    copyText(aiReport()).then(() => {
-      els.cmpCopyLabel.textContent = n ? `Copied ${n.toLocaleString()} change${n === 1 ? '' : 's'}${cmpMask ? ' (values hidden)' : ''}` : 'Copied: no changes';
+    if (cmpBy === 'text' ? !txt : (!cmpRoot || !doc || !cmpDoc)) return;
+    const n = cmpBy === 'text' ? txt.add + txt.del + txt.chg : cmpChanges.length;
+    copyText(cmpBy === 'text' ? aiTextReport() : aiReport()).then(() => {
+      const what = cmpBy === 'text' ? 'changed line' : 'change';
+      els.cmpCopyLabel.textContent = n ? `Copied ${n.toLocaleString()} ${what}${n === 1 ? '' : 's'}${cmpMask ? ' (values hidden)' : ''}` : 'Copied: no changes';
       els.cmpCopy.classList.add('copied');
       queueFit();
       setTimeout(() => { els.cmpCopy.classList.remove('copied'); syncCmpTools(); }, 1600);
@@ -1429,7 +1673,7 @@
     els.cmpFmt.value = els.fmt.value;
     els.cmpSrc.value = aText.length <= BIG_TEXT ? aText : '';
     setB(aText, aName);
-    cmpEditing = !cmpDoc;
+    cmpEditing = !aText.trim();
     els.fmt.value = bFmt;
     if (bText) setSource(bText, bName); else clearA();
     if (view === 'compare') renderCompare();
@@ -1787,11 +2031,16 @@
   els.cmpModeSide.addEventListener('click', () => setCmpMode('side'));
   els.cmpModeTree.addEventListener('click', () => setCmpMode('tree'));
   els.cmpCopy.addEventListener('click', copyForAI);
+  els.cmpByData.addEventListener('click', () => setCmpBy('data'));
+  els.cmpByText.addEventListener('click', () => setCmpBy('text'));
+  els.cmpWs.addEventListener('click', () => { textWs = !textWs; prefs.textWs = textWs; savePrefs(); cmpStale = true; syncCmpTools(); renderCompare(); });
+  els.cmpCase.addEventListener('click', () => { textCase = !textCase; prefs.textCase = textCase; savePrefs(); cmpStale = true; syncCmpTools(); renderCompare(); });
   els.cmpMask.addEventListener('click', () => {
     cmpMask = !cmpMask;
     prefs.cmpMask = cmpMask; savePrefs();
     syncCmpTools();
-    if (cmpRoot) { if (cmpMode === 'side') renderSideWindow(); else { const sel = cmpSel; renderCmpTree(); if (sel && sel.el) dSelect(sel); } }
+    if (cmpBy === 'text') { if (txt) renderSideWindow(); }
+    else if (cmpRoot) { if (cmpMode === 'side') renderSideWindow(); else { const sel = cmpSel; renderCmpTree(); if (sel && sel.el) dSelect(sel); } }
   });
   els.cmpSide.addEventListener('scroll', queueSide, { passive: true });
   if ('ResizeObserver' in window) new ResizeObserver(() => { if (!els.cmpSide.hidden) queueSide(); }).observe(els.cmpSide);
@@ -1799,6 +2048,17 @@
     const rowEl = e.target.closest('.srow');
     if (!rowEl) return;
     const row = sideRows[rowEl._i];
+    if (row.t) {
+      if (row.part === 'gap') { txtGapsOpen.add(row.from); rebuildSide(); return; }
+      txtSel = row.i;
+      if (txt.ops[row.i].op !== 'eq') {
+        let h = 0;
+        while (h + 1 < txt.hunks.length && txt.hunks[h + 1] <= row.i) h++;
+        cmpIdx = h;
+      }
+      updatePathBar(); updateCmpStats(); renderSideWindow();
+      return;
+    }
     if (row.part === 'gap') { sideOnly = false; syncCmpTools(); rebuildSide(); return; }
     const d = row.d;
     if (e.target.closest('[data-tog]') || e.detail === 2) { d.open = row.part !== 'open'; rebuildSide(); }
@@ -1809,7 +2069,7 @@
   });
   els.sideBody.addEventListener('mousedown', (e) => { if (e.detail > 1) e.preventDefault(); });
   els.cmpOnly.addEventListener('click', () => {
-    if (cmpMode === 'side') { sideOnly = !sideOnly; syncCmpTools(); if (cmpRoot) rebuildSide(); return; }
+    if (cmpMode === 'side' || cmpBy === 'text') { sideOnly = !sideOnly; syncCmpTools(); if (activeDiff()) rebuildSide(); return; }
     onlyChanges = !onlyChanges;
     syncCmpTools();
     if (cmpRoot) { const sel = cmpSel; renderCmpTree(); if (sel && sel.el) dSelect(sel); else dSelect(null); }
@@ -1873,9 +2133,18 @@
     toolbarEl.classList.remove(...FIT_STEPS);
     const tray = view === 'compare' ? els.cmpTools : els.treeTools;
     const over = () => [toolbarEl, tray, tabsEl].some((e) => e.scrollWidth > e.clientWidth + 1);
+    const used = [];
     for (const step of FIT_STEPS) {
       if (!over()) break;
       toolbarEl.classList.add(step);
+      used.push(step);
+    }
+    // Second pass: a label dropped early may fit again now that later ones are gone. Try to bring
+    // each one back (most useful first) and keep it if everything still fits.
+    for (const step of ['f-tabs', 'f-seg', 'f-act', 'f-tgl']) {
+      if (!used.includes(step) || step === used[used.length - 1]) continue;
+      toolbarEl.classList.remove(step);
+      if (over()) toolbarEl.classList.add(step);
     }
   }
   const queueFit = () => { if (!fitFrame) fitFrame = requestAnimationFrame(fitToolbar); };
@@ -1905,10 +2174,149 @@
     els.fsBtn.querySelector('use').setAttribute('href', on ? '#i-fs-exit' : '#i-fs');
   }
 
+  /* ====================== Guided tour ======================
+   * Starts only when asked: the ? button in the header or the link in the empty viewer. It highlights one
+   * part of the screen at a time. Steps whose target isn't on screen right now are skipped, so the tour
+   * matches what the person is looking at (e.g. the Compare tools only appear in the Compare view).
+   */
+  const TOUR = [
+    { sel: '.badge', title: 'Your files stay on your device', text: 'Files are read in this tab only, and the page is blocked from sending anything anywhere. No uploads, no tracking.' },
+    { sel: '#dropzone', title: 'Add a file', text: 'Drop a file here, paste text, or click Open. JSON, XML, YAML, CSV, TOML, INI and .env files all work.' },
+    { sel: '#fmt', title: 'Format', text: 'Detected automatically. If the guess is wrong, pick the right one here.' },
+    { sel: '#sampleBtn', title: 'No file handy?', text: 'Load a sample to try everything out.' },
+    { sel: '#viewPane .tabs', title: 'Four ways to look at it', text: 'Tree to explore, Table for lists of records, Pretty for formatted text, and Compare to see what changed between two files.' },
+    { sel: '.tab[data-view="compare"]', when: () => view !== 'compare', title: 'Compare two files', text: 'Add a second file to see what was added, removed or changed, side by side. Compare the data, even across formats like JSON and YAML, or the text line by line.' },
+    { sel: '#treeTools .searchbox', title: 'Search', text: 'Find any key or value. Enter goes to the next match; press / to jump here from anywhere.' },
+    { sel: '#pathBar', when: () => view !== 'compare', title: 'Paths', text: 'Select anything in the tree to see its path, like $.orders[0].total. Click the path to copy it.' },
+    { sel: '#cmpLoad .cmp-intro', title: 'Add the second file', text: 'The file in the input pane is A. Drop, open or paste B here to compare them.' },
+    { sel: '#cmpInfo', title: 'A and B', text: 'A is the file in the input pane, B is the one you added. Swap them, edit B, or remove it here.' },
+    { sel: '#cmpBySeg', title: 'Compare data or text', text: 'Data compares meaning: key order and formatting don’t count. Text compares the files line by line and marks the exact characters that changed.' },
+    { sel: '#cmpLayoutSeg', title: 'Two ways to see changes', text: 'Side by side shows A and B in columns that scroll together. Changes lists only what’s different, as a tree.' },
+    { sel: '#cmpWs', title: 'Ignore spaces and case', text: 'Leave out differences in indentation and spacing, or between upper and lower case.' },
+    { sel: '#cmpOnly', title: 'Only changes', text: 'Fold away everything that’s the same, so the differences stand out.' },
+    { sel: '#cmpMask', title: 'Hide values', text: 'Show each value’s kind (‹text›, ‹number›) instead of the value, on screen and when copying. Handy for screenshots and sharing.' },
+    { sel: '#cmpCopy', title: 'Copy for AI', text: 'Copies a clear list of every change, ready to paste into an AI assistant. It only goes to your clipboard.' },
+    { sel: '#cmpNext', title: 'Step through changes', text: 'Jump to the next or previous change. Shortcuts: N and Shift+N.' },
+    { sel: '#layoutBtn', title: 'Arrange the panes', text: 'Switch between side by side and stacked. Drag the divider to resize, or hide the input pane with the button next to this one.' },
+    { sel: '#fsBtn', title: 'Full screen', text: 'Give the viewer the whole screen. Press F to switch, Esc to leave.' },
+    { sel: '#tourBtn', title: 'That’s the tour', text: 'Open it again any time from here.' },
+  ];
+  let tour = null;
+
+  function onScreen(sel) {
+    const el = document.querySelector(sel);
+    if (!el || el.closest('[hidden]')) return null;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 ? el : null;
+  }
+
+  function startTour() {
+    if (tour) return;
+    if (maxed) setMax(false);
+    const steps = TOUR.filter((s) => (!s.when || s.when()) && onScreen(s.sel));
+    if (!steps.length) return;
+    const root = document.createElement('div');
+    root.className = 'tour';
+    const spot = document.createElement('div');
+    spot.className = 'tour-spot';
+    const tip = document.createElement('div');
+    tip.className = 'tour-tip';
+    tip.setAttribute('role', 'dialog');
+    tip.setAttribute('aria-modal', 'true');
+    tip.setAttribute('aria-labelledby', 'tourTitle');
+    tip.setAttribute('aria-describedby', 'tourText');
+    const count = document.createElement('p'); count.className = 'tour-count';
+    const title = document.createElement('h2'); title.id = 'tourTitle';
+    const body = document.createElement('p'); body.id = 'tourText'; body.className = 'tour-text';
+    const nav = document.createElement('div'); nav.className = 'tour-nav';
+    const skip = document.createElement('button'); skip.type = 'button'; skip.className = 'btn ghost sm'; skip.textContent = 'Close';
+    const back = document.createElement('button'); back.type = 'button'; back.className = 'btn sm'; back.textContent = 'Back';
+    const next = document.createElement('button'); next.type = 'button'; next.className = 'btn sm primary'; next.textContent = 'Next';
+    const gap = document.createElement('div'); gap.className = 'spacer';
+    nav.append(skip, gap, back, next);
+    tip.append(count, title, body, nav);
+    root.append(spot, tip);
+    document.body.appendChild(root);
+    tour = { steps, i: 0, root, spot, tip, count, title, body, back, next, returnTo: document.activeElement };
+    skip.addEventListener('click', endTour);
+    back.addEventListener('click', () => showTourStep(tour.i - 1));
+    next.addEventListener('click', () => (tour.i === tour.steps.length - 1 ? endTour() : showTourStep(tour.i + 1)));
+    document.addEventListener('keydown', tourKeys, true);
+    window.addEventListener('resize', placeTour);
+    showTourStep(0);
+  }
+
+  function showTourStep(i) {
+    if (!tour || i < 0 || i >= tour.steps.length) return;
+    tour.i = i;
+    const s = tour.steps[i];
+    tour.count.textContent = `${i + 1} of ${tour.steps.length}`;
+    tour.title.textContent = s.title;
+    tour.body.textContent = s.text;
+    tour.back.disabled = i === 0;
+    tour.next.textContent = i === tour.steps.length - 1 ? 'Done' : 'Next';
+    const el = document.querySelector(s.sel);
+    if (el) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    placeTour();
+    tour.next.focus();
+  }
+
+  function placeTour() {
+    if (!tour) return;
+    const el = document.querySelector(tour.steps[tour.i].sel);
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const pad = 6, gapPx = 12, edge = 12;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    Object.assign(tour.spot.style, {
+      left: (r.left - pad) + 'px', top: (r.top - pad) + 'px', width: (r.width + pad * 2) + 'px', height: (r.height + pad * 2) + 'px',
+    });
+    const tw = Math.min(340, vw - edge * 2);
+    tour.tip.style.width = tw + 'px';
+    const th = tour.tip.offsetHeight;
+    let top = r.bottom + pad + gapPx;                                // below the target…
+    if (top + th > vh - edge) top = r.top - pad - gapPx - th;        // …or above it…
+    if (top < edge) top = Math.min(vh - th - edge, Math.max(edge, r.top + pad + gapPx)); // …or over a tall target
+    let left = r.left + r.width / 2 - tw / 2;
+    left = Math.max(edge, Math.min(vw - tw - edge, left));
+    tour.tip.style.left = left + 'px';
+    tour.tip.style.top = top + 'px';
+  }
+
+  function tourKeys(e) {
+    if (!tour) return;
+    e.stopPropagation(); // the page's own shortcuts (F, N, /) stay quiet during the tour
+    if (e.key === 'Escape') { e.preventDefault(); endTour(); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); tour.next.click(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); showTourStep(tour.i - 1); }
+    else if (e.key === 'Tab') {
+      const items = [...tour.tip.querySelectorAll('button:not(:disabled)')];
+      const at = items.indexOf(document.activeElement);
+      e.preventDefault();
+      items[(at + (e.shiftKey ? -1 : 1) + items.length) % items.length].focus();
+    }
+  }
+
+  function endTour() {
+    if (!tour) return;
+    document.removeEventListener('keydown', tourKeys, true);
+    window.removeEventListener('resize', placeTour);
+    tour.root.remove();
+    const back = tour.returnTo;
+    tour = null;
+    if (back && back.focus && document.contains(back)) back.focus();
+  }
+
+  els.tourBtn.addEventListener('click', startTour);
+  els.tourLink.addEventListener('click', startTour);
+
   /* ====================== Start ====================== */
   applyLayout();
   cmpMode = prefs.cmpMode === 'tree' ? 'tree' : 'side';
   cmpMask = !!prefs.cmpMask;
+  cmpBy = prefs.cmpBy === 'text' ? 'text' : 'data';
+  textWs = !!prefs.textWs;
+  textCase = !!prefs.textCase;
   syncCmpTools();
   refreshTools();
   updateSrcInfo();
