@@ -46,11 +46,12 @@ The samples are built into the page, so the links don't fetch any data.
 - 🌳 **Tree view.** Collapsible and colour-coded, with lazy rendering so files with hundreds of thousands of nodes stay responsive.
 - 📊 **Table view.** Shows arrays of records, CSV rows, repeated XML elements and INI sections as a scrollable grid with sticky headers. Click a cell to jump to it in the tree.
 - 🔎 **Search.** Matches keys, values, tag names and attributes, with next and previous navigation.
+- 🆚 **Compare.** Open the Compare tab, then drop, open or paste a second file (B) to diff it against the one in the input pane (A). It shows what was added, removed or changed, with next and previous navigation. The diff works on the data, not the text, so key order, indentation and `1` vs `1.0` don't count as changes, and moved array items are lined up instead of flagged one by one. You can mix formats too: compare a JSON file with YAML, TOML, CSV, INI or `.env`. XML compares with XML, including attributes.
 - 🧭 **Paths.** Click any node to get its JSONPath (`$.orders[0].total`) or XPath (`/catalog/book[2]/title`), then click again to copy it.
 - 🔁 **Convert.** Save any format as pretty JSON (or pretty XML for XML). This turns YAML, CSV, TOML or `.env` into JSON without uploading anything.
 - 🔢 **Exact big numbers.** Integers above 2^53 keep every digit, which matters for IDs.
 - 🌗 **Light and dark themes** follow your system setting.
-- ⌨️ **Keyboard-friendly.** Arrow keys walk the tree, <kbd>/</kbd> focuses search, <kbd>Ctrl</kbd>+<kbd>O</kbd> opens a file, and the divider moves with arrow keys.
+- ⌨️ **Keyboard-friendly.** Arrow keys walk the tree, <kbd>/</kbd> focuses search, <kbd>N</kbd> / <kbd>Shift</kbd>+<kbd>N</kbd> step through changes in Compare, <kbd>Ctrl</kbd>+<kbd>O</kbd> opens a file, and the divider moves with arrow keys.
 - 📲 **Installable PWA.** Install it once and it opens with no connection. Installed on desktop Chrome or Edge, it can also be the "Open with…" app for data files.
 
 ## Supported formats
@@ -109,6 +110,7 @@ index.html            page, meta tags, CSP, JSON-LD, icon sprite
 style.css             layout, split panes, themes, responsive rules
 app.js                UI, tree/table/pretty views, search, layout, file handling
 parsers.js            YAML, TOML, CSV/TSV, INI and .env parsers (no dependencies)
+diff.js               structural diff used by the Compare view (no DOM, testable in Node)
 sw.js                 service worker that caches the app shell for offline use
 manifest.webmanifest  PWA manifest with file handlers
 samples/              example files in every supported format

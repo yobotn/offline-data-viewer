@@ -6,6 +6,7 @@
   --tag: #1f5fc9; --attr: #a3267d;
   --hit: #ffe27a; --hit-cur: #ffab40; --sel: #eef1ff;
   --err-bg: #fdecec; --err-fg: #a3171b;
+  --add: #12805c; --add-soft: #e3f5ee; --del: #b42328; --del-soft: #fdecec; --chg: #9a5700; --chg-soft: #fff3dc;
   --shadow: 0 1px 2px rgb(16 24 40 / .06), 0 1px 3px rgb(16 24 40 / .08);
   --radius: 10px;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Code", Consolas, "Liberation Mono", Menlo, monospace;
@@ -21,6 +22,7 @@
     --tag: #85b6ff; --attr: #f08bd3;
     --hit: #6c5a10; --hit-cur: #a8641a; --sel: #23284a;
     --err-bg: #3a1a1c; --err-fg: #ff9fa3;
+    --add: #4fd1a1; --add-soft: #15302a; --del: #ff8a8f; --del-soft: #3a1a1c; --chg: #ffb86b; --chg-soft: #3a2b14;
     --shadow: 0 1px 2px rgb(0 0 0 / .4);
     --logo-fg: #0d0f17;
     color-scheme: dark;
@@ -241,6 +243,48 @@ mark.cur { background: var(--hit-cur); }
 .tablewrap td.sel { box-shadow: inset 0 0 0 2px var(--accent); }
 .table-note { padding: 8px 12px; font-size: 12px; color: var(--muted); }
 
+/* Compare */
+.compare { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.cmp-head {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: 12px;
+}
+.cmp-files { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); }
+.cmp-files span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.cmp-files span + .ab { margin-left: 6px; }
+.ab { font: 700 11px/1 var(--mono); padding: 3px 6px; border-radius: 5px; }
+.ab-a { background: var(--del-soft); color: var(--del); }
+.ab-b { background: var(--add-soft); color: var(--add); }
+.cmp-stats { display: inline-flex; align-items: center; gap: 10px; font: 600 12px var(--mono); white-space: nowrap; }
+.c-add { color: var(--add); }
+.c-del { color: var(--del); }
+.c-chg { color: var(--chg); }
+.c-same { color: var(--ok); }
+.check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg); cursor: pointer; user-select: none; white-space: nowrap; }
+.check input { margin: 0; accent-color: var(--accent); }
+.cmp-load { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px; overflow: auto; }
+.cmp-intro { display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 540px; margin: 0 auto; text-align: center; color: var(--muted); }
+.cmp-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
+#cmpSrc {
+  flex: 1; min-height: 140px; width: 100%; resize: none; margin: 0; padding: 12px 14px;
+  font: 13px/1.55 var(--mono); color: var(--fg); background: var(--panel); tab-size: 2; white-space: pre; overflow: auto;
+  border: 1px dashed var(--line-strong); border-radius: 10px;
+}
+#cmpSrc:focus-visible { outline: none; border-style: solid; border-color: var(--accent); }
+.cmp-load .error { margin: 0; }
+.difftree .line { padding-left: 0; }
+.gut { display: inline-block; width: 14px; text-align: center; font-weight: 700; user-select: none; }
+.dline.d-add { background: var(--add-soft); }
+.dline.d-del { background: var(--del-soft); }
+.dline.d-chg { background: var(--chg-soft); }
+.dline.selected { box-shadow: inset 2px 0 0 var(--accent), inset 0 0 0 1px var(--accent); }
+.d-add > .gut { color: var(--add); }
+.d-del > .gut { color: var(--del); }
+.d-chg > .gut, .d-mod > .gut { color: var(--chg); }
+.old { color: var(--del); text-decoration: line-through; text-decoration-thickness: 1px; }
+.new { color: var(--add); }
+.dcount { display: inline-flex; gap: 8px; margin-left: 10px; font-size: 11.5px; }
+
 /* ================= Footer ================= */
 .foot {
   display: flex; justify-content: center; align-items: center; gap: 8px 16px; flex-wrap: wrap;
@@ -284,6 +328,8 @@ mark.cur { background: var(--hit-cur); }
 }
 @container (max-width: 560px) {
   .searchbox { order: 5; flex-basis: 100%; }
+  .cmp-head .btn span { display: none; }
+  .cmp-files { flex-basis: 100%; }
   .tool-group .btn span { display: none; }
   .subbar .meta { flex-basis: 100%; }
 }

@@ -19,6 +19,10 @@
     expandAll: $('expandAll'), collapseAll: $('collapseAll'), saveBtn: $('saveBtn'), saveLabel: $('saveLabel'),
     meta: $('meta'), pathBar: $('pathBar'), pathText: $('pathText'), error: $('error'), errorText: $('errorText'),
     empty: $('empty'), tree: $('tree'), table: $('table'), text: $('text'),
+    compare: $('compare'), cmpHead: $('cmpHead'), cmpAName: $('cmpAName'), cmpBName: $('cmpBName'), cmpStats: $('cmpStats'),
+    cmpOnly: $('cmpOnly'), cmpPrev: $('cmpPrev'), cmpNext: $('cmpNext'), cmpEdit: $('cmpEdit'), cmpSwap: $('cmpSwap'), cmpClear: $('cmpClear'),
+    cmpLoad: $('cmpLoad'), cmpFile: $('cmpFile'), cmpFmt: $('cmpFmt'), cmpGo: $('cmpGo'), cmpCancel: $('cmpCancel'), cmpSrc: $('cmpSrc'),
+    cmpErr: $('cmpErr'), cmpErrText: $('cmpErrText'), cmpNote: $('cmpNote'), cmpTree: $('cmpTree'), cmpDrop: $('cmpDrop'),
   };
 
   const CHUNK = 500;              // tree children rendered per batch
@@ -47,6 +51,20 @@
   let selected = null;
   let view = 'tree';
   let tableNode = null;
+
+  // Compare: B is held in memory only, like A. Never written to storage.
+  let cmpText = '';      // full text of B
+  let cmpName = '';
+  let cmpDoc = null;     // { format, root, count } for B
+  let cmpRoot = null;    // diff tree (see diff.js)
+  let cmpMsg = '';       // why there is no diff (e.g. XML vs JSON)
+  let cmpStale = true;   // A or B changed since the diff was computed
+  let cmpEditing = false; // showing the B loader over existing results
+  let cmpRendered = null; // the diff tree currently in the DOM
+  let cmpChanges = [];   // add/del/chg diff nodes in document order
+  let cmpIdx = -1;
+  let cmpSel = null;
+  let onlyChanges = true;
 
   /* ====================== Model ======================
    * node: { k: key/tag, t: type, v: primitive value, c: children[], a: attrs[[name,val]], p: parent, i: index,
@@ -205,11 +223,12 @@
 
   /* ====================== Paths ====================== */
   const IDENT = /^[A-Za-z_$][\w$]*$/;
-  function pathOf(n) {
+  function pathOf(n, fmt) {
     const parts = [];
-    if (doc.format === 'xml') {
+    if ((fmt || doc.format) === 'xml') {
       for (let x = n; x && x.t !== 'doc'; x = x.p) {
-        if (x.t === 'el') {
+        if (x.t === 'attr') parts.unshift('@' + x.k);
+        else if (x.t === 'el') {
           const sibs = x.p ? x.p.c.filter((s) => s.t === 'el' && s.k === x.k) : [x];
           parts.unshift(sibs.length > 1 ? `${x.k}[${sibs.indexOf(x) + 1}]` : x.k);
         } else if (x.t === 'text' || x.t === 'cdata') parts.unshift('text()');
@@ -382,9 +401,22 @@
     if (selected && selected.el) selected.el.classList.remove('selected');
     selected = n;
     if (n && n.el) n.el.classList.add('selected');
-    els.pathText.textContent = n ? pathOf(n) : 'Select a node to see its path';
-    els.pathBar.disabled = !n;
+    updatePathBar();
     if (view === 'table' && !(opts && opts.fromTable)) renderTable();
+  }
+
+  function updatePathBar() {
+    let p = null, note = '';
+    if (view === 'compare') {
+      const d = cmpSel;
+      if (d && doc && cmpDoc) {
+        if (d.a) p = pathOf(d.a, doc.format);
+        else { p = pathOf(d.b, cmpDoc.format); note = '  (in B)'; }
+      }
+    } else if (selected) p = pathOf(selected);
+    els.pathBar._path = p;
+    els.pathText.textContent = p ? p + note : (view === 'compare' ? 'Select a difference to see its path' : 'Select a node to see its path');
+    els.pathBar.disabled = !p;
   }
 
   /* ====================== Table view ====================== */
@@ -600,15 +632,20 @@
       t.classList.toggle('active', on);
       t.setAttribute('aria-selected', on ? 'true' : 'false');
     });
+    refreshTools();
+    updatePathBar();
     showBody();
   }
 
   function showBody() {
     const has = !!doc;
-    els.empty.hidden = has || !els.error.hidden;
+    const cmp = view === 'compare';
+    els.empty.hidden = cmp || has || !els.error.hidden;
     els.tree.hidden = !has || view !== 'tree';
     els.table.hidden = !has || view !== 'table';
     els.text.hidden = !has || view !== 'text';
+    els.compare.hidden = !cmp;
+    if (cmp) renderCompare();
     if (!has) return;
     if (view === 'text') els.text.textContent = pretty();
     if (view === 'table') renderTable();
@@ -621,8 +658,11 @@
     els.saveLabel.textContent = doc.format === 'xml' ? 'Save XML' : (doc.format === 'json' ? 'Save JSON' : 'Save as JSON');
   }
 
-  function setToolsEnabled(on) {
-    [els.search, els.prevHit, els.nextHit, els.expandAll, els.collapseAll, els.saveBtn].forEach((b) => { b.disabled = !on; });
+  function refreshTools() {
+    const has = !!doc, cmp = view === 'compare';
+    [els.search, els.prevHit, els.nextHit].forEach((b) => { b.disabled = !has || cmp; });
+    [els.expandAll, els.collapseAll].forEach((b) => { b.disabled = cmp ? !cmpRoot : !has; });
+    els.saveBtn.disabled = !has;
   }
 
   /* ====================== Load / parse cycle ====================== */
@@ -644,6 +684,7 @@
     const keep = opts && opts.keepOpen ? collectOpenPaths() : null;
     const prevSel = opts && opts.keepOpen && selected && doc ? pathOf(selected) : null;
     selected = null; hits = []; hitIdx = -1;
+    cmpStale = true;
     els.error.hidden = true; els.errorText.textContent = '';
     let parsed = null;
     try {
@@ -659,7 +700,7 @@
       }
       doc = null;
       renderTree(); els.table.textContent = ''; els.text.textContent = '';
-      updateMeta(); setToolsEnabled(false); select(null); showBody();
+      updateMeta(); refreshTools(); select(null); showBody();
       return;
     }
     doc = { format: parsed.format, root: parsed.root, count: countNodes(parsed.root) };
@@ -674,7 +715,7 @@
         if (doc.root.t === 'doc' && c.t === 'el' && c.c) for (const g of c.c.slice(0, 50)) if (g.c && g.c.length <= 50) g.open = true;
       }
     }
-    updateMeta(); setToolsEnabled(true);
+    updateMeta(); refreshTools();
     if (query) runSearch(); else renderTree();
     if (prevSel) {
       const find = (n) => { if (pathOf(n) === prevSel) return n; if (n.open && n.c) for (const c of n.c) { const r = find(c); if (r) return r; } return null; };
@@ -721,18 +762,321 @@
     els.tree.textContent = ''; els.table.textContent = ''; els.text.textContent = '';
     els.error.hidden = true; els.errorText.textContent = '';
     els.fmt.value = 'auto';
-    select(null); updateMeta(); updateSrcInfo(); setToolsEnabled(false); showBody();
+    clearB();
+    select(null); updateMeta(); updateSrcInfo(); refreshTools(); showBody();
   }
 
-  function readFile(f) {
+  function readFile(f, intoB) {
     if (!f) return;
     const r = new FileReader();
     r.onload = () => {
+      if (intoB) { els.cmpFmt.value = 'auto'; loadB(String(r.result), f.name); return; }
       els.fmt.value = 'auto';
       setSource(String(r.result), f.name);
     };
-    r.onerror = () => { els.errorText.textContent = 'Could not read the file.'; els.error.hidden = false; showBody(); };
+    r.onerror = () => {
+      if (intoB) { showCmpError('Could not read the file.'); return; }
+      els.errorText.textContent = 'Could not read the file.'; els.error.hidden = false; showBody();
+    };
     r.readAsText(f);
+  }
+
+  /* ====================== Compare ====================== */
+  const GLYPH = { eq: ' ', add: '+', del: '−', chg: '~', mod: '~' };
+  const KIND_LABEL = { add: 'added in B', del: 'removed from A', chg: 'changed', mod: 'changed inside' };
+
+  function showCmpError(msg) {
+    els.cmpErrText.textContent = msg || '';
+    els.cmpErr.hidden = !msg;
+  }
+
+  function setB(text, name) {
+    cmpText = text; cmpName = name; cmpDoc = null;
+    let err = '';
+    try {
+      const parsed = parse(text, name, els.cmpFmt.value);
+      if (parsed) cmpDoc = { format: parsed.format, root: parsed.root, count: countNodes(parsed.root) };
+      else if (text.trim()) err = 'B is empty.';
+    } catch (e) { err = e.message; }
+    showCmpError(err);
+    cmpStale = true;
+  }
+
+  function loadB(text, name) {
+    els.cmpSrc.value = text.length <= BIG_TEXT ? text : '';
+    els.cmpSrc.placeholder = text.length <= BIG_TEXT ? '…or paste B here' : `${name} is loaded (too large to show here). Paste to replace it.`;
+    setB(text, name);
+    cmpEditing = !cmpDoc;
+    if (view === 'compare') renderCompare();
+  }
+
+  function compareFromText() {
+    const text = els.cmpSrc.value;
+    if (!text.trim()) { showCmpError('Paste the text of B first, or open a file.'); return; }
+    setB(text, 'pasted text');
+    cmpEditing = !cmpDoc;
+    renderCompare();
+  }
+
+  function clearB() {
+    cmpText = ''; cmpName = ''; cmpDoc = null; cmpRoot = null; cmpRendered = null; cmpMsg = '';
+    cmpChanges = []; cmpIdx = -1; cmpSel = null; cmpEditing = false; cmpStale = true;
+    els.cmpSrc.value = ''; els.cmpSrc.placeholder = '…or paste B here';
+    els.cmpFmt.value = 'auto';
+    els.cmpTree.textContent = '';
+    showCmpError('');
+    if (view === 'compare') { renderCompare(); updatePathBar(); }
+  }
+
+  function computeCompare() {
+    cmpStale = false;
+    cmpRoot = null; cmpRendered = null; cmpMsg = ''; cmpChanges = []; cmpIdx = -1; cmpSel = null;
+    if (!doc || !cmpDoc) return;
+    if ((doc.format === 'xml') !== (cmpDoc.format === 'xml')) {
+      cmpMsg = `A is ${FORMATS[doc.format]} and B is ${FORMATS[cmpDoc.format]}. XML can only be compared with XML; every other format compares with each other.`;
+      return;
+    }
+    try { cmpRoot = window.ODVDiff.diff(doc.root, cmpDoc.root); } catch (e) { cmpMsg = 'Could not compare: ' + e.message; return; }
+    // Open every container that has changes inside; unchanged parts start closed.
+    const walk = (d) => { if (d.kind === 'mod') { d.open = true; d.c.forEach(walk); } else if (d.kind !== 'eq') cmpChanges.push(d); };
+    walk(cmpRoot);
+    cmpRoot.open = true;
+  }
+
+  // Children of a diff node. Unchanged / added / removed subtrees are expanded lazily from the model.
+  function dKids(d) {
+    if (d.c) return d.c;
+    const n = d.kind === 'add' ? d.b : d.a;
+    if (d.kind === 'chg' || !n.c || !n.c.length || singleText(n)) return (d.c = []);
+    d.c = n.c.map((x, i) => ({
+      kind: d.kind, a: d.kind === 'add' ? null : x, b: d.kind === 'add' ? x : (d.b && d.b.c ? d.b.c[i] || null : null),
+      c: null, p: d, add: 0, del: 0, chg: 0,
+    }));
+    return d.c;
+  }
+  const singleText = (n) => n.t === 'el' && n.c.length === 1 && (n.c[0].t === 'text' || n.c[0].t === 'cdata') ? n.c[0] : null;
+  const dVis = (d) => (onlyChanges && d.kind === 'mod' ? dKids(d).filter((x) => x.kind !== 'eq') : dKids(d));
+
+  // Short one-line form of a model node: [css class, text].
+  function brief(n) {
+    switch (n.t) {
+      case 'str': return ['s', JSON.stringify(n.v)];
+      case 'num': return ['n', n.v];
+      case 'bool': return ['b', n.v];
+      case 'null': return ['z', 'null'];
+      case 'attr': return ['s', JSON.stringify(n.v)];
+      case 'text': return ['s', n.v];
+      case 'cdata': return ['s', `<![CDATA[${n.v}]]>`];
+      case 'comment': return ['z', `<!-- ${n.v} -->`];
+      case 'pi': return ['z', `<?${n.k} ${n.v}?>`];
+      case 'doctype': return ['z', `<!DOCTYPE ${n.v}>`];
+      case 'doc': return ['summary', 'XML document'];
+      case 'el': {
+        const only = singleText(n);
+        if (only) return ['t', `<${n.k}>${only.v}</${n.k}>`];
+        return ['t', n.c.length ? `<${n.k}> ${summary(n)}` : `<${n.k}/>`];
+      }
+      default: return ['summary', summary(n)];
+    }
+  }
+
+  function dLabel(line, d) {
+    const n = d.a || d.b;
+    if (n.t === 'attr') { line.appendChild(span('a', '@' + n.k)); line.appendChild(span('p', ' = ')); return; }
+    if (!n.p || doc.format === 'xml') return;
+    if (n.p.t === 'arr') {
+      const ia = d.a ? d.a.k : null, ib = d.b ? d.b.k : null;
+      line.appendChild(span('p', ia != null && ib != null && ia !== ib ? `${ia}→${ib}` : String(ia != null ? ia : ib)));
+    } else line.appendChild(span('k', JSON.stringify(n.k)));
+    line.appendChild(span('p', ': '));
+  }
+
+  function dValue(line, d) {
+    if (d.kind === 'chg') {
+      const [, ta] = brief(d.a), [, tb] = brief(d.b);
+      line.appendChild(span('old', ta));
+      line.appendChild(span('p', ' → '));
+      line.appendChild(span('new', tb));
+      return;
+    }
+    const n = d.kind === 'add' ? d.b : d.a;
+    if (n.t === 'el') {
+      // Element head. For a changed element, only attributes equal in A and B stay inline (they say which
+      // element this is); changed attributes are listed as child rows.
+      line.appendChild(span('p', '<'));
+      line.appendChild(span('t', n.k));
+      const keep = d.kind === 'mod' ? n.a.filter(([an, av]) => d.b.a.some(([bn, bv]) => bn === an && bv === av)) : n.a;
+      for (const [an, av] of keep) {
+        line.appendChild(document.createTextNode(' '));
+        line.appendChild(span('a', an)); line.appendChild(span('p', '="')); line.appendChild(span('s', av)); line.appendChild(span('p', '"'));
+      }
+      const only = d.kind !== 'mod' && singleText(n);
+      if (!n.c.length) line.appendChild(span('p', ' />'));
+      else if (only) { line.appendChild(span('p', '>')); line.appendChild(span('s', only.v)); line.appendChild(span('p', `</${n.k}>`)); }
+      else { line.appendChild(span('p', '>')); if (d.kind !== 'mod') line.appendChild(span('summary', ' ' + summary(n))); }
+      return;
+    }
+    if (d.kind === 'mod') { if (n.t === 'doc') line.appendChild(span('summary', 'XML document')); return; }
+    const [cls, text] = brief(n);
+    line.appendChild(span(cls, text));
+  }
+
+  function dCounts(line, d) {
+    if (d.kind !== 'mod') return;
+    const box = document.createElement('span');
+    box.className = 'dcount';
+    if (d.add) box.appendChild(span('c-add', `+${d.add}`));
+    if (d.del) box.appendChild(span('c-del', `−${d.del}`));
+    if (d.chg) box.appendChild(span('c-chg', `~${d.chg}`));
+    const same = onlyChanges ? dKids(d).length - dVis(d).length : 0;
+    if (same) box.appendChild(span('summary', `${same.toLocaleString()} unchanged`));
+    line.appendChild(box);
+  }
+
+  function dLine(d) {
+    const line = document.createElement('div');
+    line.className = 'line dline d-' + d.kind;
+    line.setAttribute('role', 'treeitem');
+    line.title = KIND_LABEL[d.kind] || '';
+    const cont = dVis(d).length > 0;
+    if (cont) line.setAttribute('aria-expanded', d.open ? 'true' : 'false');
+    line._d = d;
+    line.appendChild(span('gut', GLYPH[d.kind]));
+    const tog = span('tog' + (cont ? '' : ' leaf'), cont ? (d.open ? '▼' : '▶') : ' ');
+    tog.dataset.tog = '1';
+    line.appendChild(tog);
+    dLabel(line, d);
+    dValue(line, d);
+    dCounts(line, d);
+    if (d === cmpSel) line.classList.add('selected');
+    return line;
+  }
+
+  function dRenderNode(d) {
+    const wrap = document.createElement('div');
+    wrap.className = 'node';
+    d.el = dLine(d);
+    wrap.appendChild(d.el);
+    d.box = null; d.shown = 0;
+    if (dVis(d).length) {
+      d.box = document.createElement('div');
+      d.box.setAttribute('role', 'group');
+      wrap.appendChild(d.box);
+      if (d.open) dRenderKids(d); else d.box.hidden = true;
+    }
+    return wrap;
+  }
+
+  function dRenderKids(d) {
+    const kids = dVis(d);
+    const target = Math.min(kids.length, Math.max(d.need || 0, d.shown + CHUNK));
+    const old = d.box.lastChild;
+    if (old && old.classList && old.classList.contains('more')) old.remove();
+    const frag = document.createDocumentFragment();
+    for (let i = d.shown; i < target; i++) frag.appendChild(dRenderNode(kids[i]));
+    d.shown = target;
+    if (d.shown < kids.length) {
+      const more = document.createElement('div');
+      more.className = 'more';
+      more.textContent = `Show ${Math.min(CHUNK, kids.length - d.shown)} more (${(kids.length - d.shown).toLocaleString()} remaining)`;
+      more._dmore = d;
+      frag.appendChild(more);
+    }
+    d.box.appendChild(frag);
+  }
+
+  function dSetOpen(d, open) {
+    if (!dVis(d).length || !!d.open === open) return;
+    d.open = open;
+    if (!d.el) return;
+    if (open) { if (d.shown === 0) dRenderKids(d); d.box.hidden = false; } else d.box.hidden = true;
+    const fresh = dLine(d);
+    d.el.replaceWith(fresh);
+    d.el = fresh;
+  }
+
+  function renderCmpTree() {
+    els.cmpTree.textContent = '';
+    cmpRendered = cmpRoot;
+    if (cmpRoot) els.cmpTree.appendChild(dRenderNode(cmpRoot));
+  }
+
+  function dSelect(d) {
+    if (cmpSel && cmpSel.el) cmpSel.el.classList.remove('selected');
+    cmpSel = d;
+    if (d && d.el) d.el.classList.add('selected');
+    updatePathBar();
+  }
+
+  function updateCmpStats() {
+    const box = els.cmpStats;
+    box.textContent = '';
+    if (!cmpRoot) return;
+    if (cmpRoot.kind === 'eq') { box.appendChild(span('c-same', 'Identical')); return; }
+    if (cmpRoot.add) box.appendChild(span('c-add', `+${cmpRoot.add.toLocaleString()} added`));
+    if (cmpRoot.del) box.appendChild(span('c-del', `−${cmpRoot.del.toLocaleString()} removed`));
+    if (cmpRoot.chg) box.appendChild(span('c-chg', `~${cmpRoot.chg.toLocaleString()} changed`));
+    if (cmpIdx >= 0) box.appendChild(span('summary', `${cmpIdx + 1}/${cmpChanges.length.toLocaleString()}`));
+  }
+
+  function renderCompare() {
+    if (cmpStale) computeCompare();
+    const hasB = !!cmpDoc;
+    const loading = !hasB || cmpEditing;
+    els.cmpLoad.hidden = !loading;
+    els.cmpCancel.hidden = !hasB;
+    els.cmpHead.hidden = !hasB || loading;
+    els.cmpAName.textContent = doc ? `${srcName || 'Untitled'} · ${FORMATS[doc.format]}` : 'empty';
+    els.cmpBName.textContent = hasB ? `${cmpName || 'Untitled'} · ${FORMATS[cmpDoc.format]}` : '';
+    let note = '';
+    if (!doc) note = loading ? 'A is empty: put the first file in the input pane too.' : 'A is empty. Load the first file in the input pane.';
+    else if (!loading && cmpMsg) note = cmpMsg;
+    else if (!loading && cmpRoot && cmpRoot.kind === 'eq') note = 'No differences: A and B hold the same data. Key order and number formatting (1 vs 1.0) are ignored.';
+    els.cmpNote.textContent = note;
+    els.cmpNote.hidden = !note;
+    els.cmpTree.hidden = loading || !cmpRoot;
+    [els.cmpPrev, els.cmpNext].forEach((b) => { b.disabled = !cmpChanges.length; });
+    els.cmpSwap.disabled = !doc && !srcText;
+    if (!loading && cmpRoot && cmpRendered !== cmpRoot) renderCmpTree();
+    updateCmpStats();
+    refreshTools();
+  }
+
+  function gotoChange(i) {
+    if (!cmpChanges.length) return;
+    cmpIdx = (i + cmpChanges.length) % cmpChanges.length;
+    const d = cmpChanges[cmpIdx];
+    let redraw = false;
+    for (let x = d.p; x; x = x.p) if (!x.open) { x.open = true; redraw = true; }
+    for (let x = d; x.p; x = x.p) {
+      const idx = dVis(x.p).indexOf(x);
+      if (idx >= (x.p.need || 0)) x.p.need = idx + 1;
+      if (!x.p.el || idx >= x.p.shown) redraw = true;
+    }
+    if (redraw) renderCmpTree();
+    dSelect(d);
+    updateCmpStats();
+    if (d.el) d.el.scrollIntoView({ block: 'center' });
+  }
+
+  function swapAB() {
+    if (!cmpText && !srcText) return;
+    const bText = cmpText, bName = cmpName;
+    const aText = srcText, aName = srcName;
+    const bFmt = els.cmpFmt.value;
+    els.cmpFmt.value = els.fmt.value;
+    els.cmpSrc.value = aText.length <= BIG_TEXT ? aText : '';
+    setB(aText, aName);
+    cmpEditing = !cmpDoc;
+    els.fmt.value = bFmt;
+    if (bText) setSource(bText, bName); else clearA();
+    if (view === 'compare') renderCompare();
+  }
+
+  function clearA() {
+    srcText = ''; srcName = ''; editorDetached = false;
+    els.src.value = ''; els.bigFile.hidden = true;
+    updateSrcInfo(); reparse();
   }
 
   /* ====================== Samples (built in, nothing fetched) ====================== */
@@ -868,26 +1212,39 @@
 
   let dragDepth = 0;
   const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+  // In the Compare view, a file dropped on the compare panel becomes B; anywhere else it becomes A.
+  const overB = (e) => view === 'compare' && e.target instanceof Node && els.compare.contains(e.target);
+  const showDropTarget = (e) => {
+    const b = overB(e);
+    els.cmpDrop.hidden = !b;
+    els.dropOverlay.hidden = b;
+    if (!b && prefs.hideInput) { prefs.hideInput = false; applyLayout(); }
+  };
+  const hideDropTargets = () => { els.dropOverlay.hidden = true; els.cmpDrop.hidden = true; };
   document.addEventListener('dragenter', (e) => {
     if (!hasFiles(e)) return;
     e.preventDefault();
     dragDepth++;
-    if (prefs.hideInput) { prefs.hideInput = false; applyLayout(); }
-    els.dropOverlay.hidden = false;
+    showDropTarget(e);
   });
-  document.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+  document.addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    showDropTarget(e);
+  });
   document.addEventListener('dragleave', (e) => {
     if (!hasFiles(e)) return;
     dragDepth = Math.max(0, dragDepth - 1);
-    if (!dragDepth) els.dropOverlay.hidden = true;
+    if (!dragDepth) hideDropTargets();
   });
   document.addEventListener('drop', (e) => {
     if (!hasFiles(e)) return;
     e.preventDefault();
     dragDepth = 0;
-    els.dropOverlay.hidden = true;
+    hideDropTargets();
     const f = e.dataTransfer.files[0];
-    if (f) readFile(f);
+    if (f) readFile(f, overB(e));
   });
 
   let editTimer;
@@ -976,12 +1333,12 @@
   });
 
   els.pathBar.addEventListener('click', () => {
-    if (!selected || !navigator.clipboard) return;
-    const t = els.pathText.textContent;
+    const t = els.pathBar._path;
+    if (!t || !navigator.clipboard) return;
     navigator.clipboard.writeText(t).then(() => {
       els.pathBar.classList.add('copied');
       els.pathText.textContent = 'Copied ' + t;
-      setTimeout(() => { els.pathBar.classList.remove('copied'); if (selected) els.pathText.textContent = pathOf(selected); }, 1200);
+      setTimeout(() => { els.pathBar.classList.remove('copied'); updatePathBar(); }, 1200);
     }, () => {});
   });
 
@@ -1001,6 +1358,21 @@
   els.prevHit.addEventListener('click', () => gotoHit(hitIdx - 1));
 
   els.expandAll.addEventListener('click', () => {
+    if (view === 'compare') {
+      if (!cmpRoot) return;
+      let budget = EXPAND_BUDGET;
+      const queue = [cmpRoot];
+      while (queue.length && budget > 0) {
+        const d = queue.shift();
+        const kids = dVis(d);
+        if (!kids.length) continue;
+        d.open = true;
+        budget -= kids.length;
+        for (const k of kids) queue.push(k);
+      }
+      renderCmpTree();
+      return;
+    }
     if (!doc) return;
     let budget = EXPAND_BUDGET;
     const queue = [doc.root];
@@ -1014,6 +1386,14 @@
     setView('tree'); renderTree();
   });
   els.collapseAll.addEventListener('click', () => {
+    if (view === 'compare') {
+      if (!cmpRoot) return;
+      const stack = [cmpRoot];
+      while (stack.length) { const d = stack.pop(); d.open = false; if (d.c) stack.push(...d.c); }
+      cmpRoot.open = true;
+      renderCmpTree();
+      return;
+    }
     if (!doc) return;
     const stack = [doc.root];
     while (stack.length) { const n = stack.pop(); n.open = false; if (n.c) stack.push(...n.c); }
@@ -1023,15 +1403,74 @@
 
   document.querySelectorAll('.tab').forEach((tab) => tab.addEventListener('click', () => setView(tab.dataset.view)));
 
+  // Compare
+  els.cmpFile.accept = els.file.accept;
+  for (const o of els.fmt.options) els.cmpFmt.add(new Option(o.text, o.value));
+  els.cmpFile.addEventListener('change', () => { readFile(els.cmpFile.files[0], true); els.cmpFile.value = ''; });
+  els.cmpGo.addEventListener('click', compareFromText);
+  els.cmpSrc.addEventListener('paste', () => setTimeout(compareFromText, 0));
+  els.cmpSrc.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); compareFromText(); }
+  });
+  els.cmpFmt.addEventListener('change', () => { if (cmpText) { setB(cmpText, cmpName); renderCompare(); } });
+  els.cmpCancel.addEventListener('click', () => { cmpEditing = false; showCmpError(''); renderCompare(); });
+  els.cmpEdit.addEventListener('click', () => {
+    cmpEditing = true;
+    if (cmpText.length <= BIG_TEXT) els.cmpSrc.value = cmpText;
+    renderCompare();
+    els.cmpSrc.focus();
+  });
+  els.cmpClear.addEventListener('click', clearB);
+  els.cmpSwap.addEventListener('click', swapAB);
+  els.cmpOnly.addEventListener('change', () => {
+    onlyChanges = els.cmpOnly.checked;
+    if (cmpRoot) { const sel = cmpSel; renderCmpTree(); if (sel && sel.el) dSelect(sel); else dSelect(null); }
+  });
+  els.cmpNext.addEventListener('click', () => gotoChange(cmpIdx + 1));
+  els.cmpPrev.addEventListener('click', () => gotoChange(cmpIdx - 1));
+
+  els.cmpTree.addEventListener('click', (e) => {
+    const more = e.target.closest('.more');
+    if (more) { dRenderKids(more._dmore); return; }
+    const line = e.target.closest('.line');
+    if (!line) return;
+    const d = line._d;
+    if (e.target.closest('[data-tog]') || e.detail === 2) dSetOpen(d, !d.open);
+    dSelect(d);
+    const at = cmpChanges.indexOf(d);
+    if (at >= 0) { cmpIdx = at; updateCmpStats(); }
+  });
+  els.cmpTree.addEventListener('mousedown', (e) => { if (e.detail > 1) e.preventDefault(); });
+  els.cmpTree.addEventListener('keydown', (e) => {
+    if (!cmpRoot) return;
+    if (!cmpSel || !cmpSel.el) { if (/^Arrow/.test(e.key)) { e.preventDefault(); dSelect(cmpRoot); } return; }
+    const lines = Array.from(els.cmpTree.querySelectorAll('.line')).filter((l) => l.offsetParent);
+    const i = lines.indexOf(cmpSel.el);
+    let target = null;
+    if (e.key === 'ArrowDown') target = lines[i + 1];
+    else if (e.key === 'ArrowUp') target = lines[i - 1];
+    else if (e.key === 'ArrowRight') { if (dVis(cmpSel).length && !cmpSel.open) dSetOpen(cmpSel, true); else target = lines[i + 1]; }
+    else if (e.key === 'ArrowLeft') { if (cmpSel.open) dSetOpen(cmpSel, false); else if (cmpSel.p && cmpSel.p.el) target = cmpSel.p.el; }
+    else if (e.key === 'Enter' || e.key === ' ') dSetOpen(cmpSel, !cmpSel.open);
+    else if (e.key === 'Home') target = lines[0];
+    else if (e.key === 'End') target = lines[lines.length - 1];
+    else return;
+    e.preventDefault();
+    if (target) { dSelect(target._d); target.scrollIntoView({ block: 'nearest' }); }
+  });
+
   document.addEventListener('keydown', (e) => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName);
-    if (e.key === '/' && !typing && doc) { e.preventDefault(); els.search.focus(); els.search.select(); }
+    if (e.key === '/' && !typing && doc && view !== 'compare') { e.preventDefault(); els.search.focus(); els.search.select(); }
+    if (view === 'compare' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'n' || e.key === 'N')) {
+      e.preventDefault(); gotoChange(cmpIdx + (e.shiftKey ? -1 : 1));
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') { e.preventDefault(); els.file.click(); }
   });
 
   /* ====================== Start ====================== */
   applyLayout();
-  setToolsEnabled(false);
+  refreshTools();
   updateSrcInfo();
   showBody();
 
@@ -1041,7 +1480,7 @@
     els.fmt.value = sampleParam;
     loadSample();
     const v = new URLSearchParams(location.search).get('view');
-    if (v === 'table' || v === 'text') setView(v);
+    if (v === 'table' || v === 'text' || v === 'compare') setView(v);
   }
 
   // Installed app: files opened with "Open with → Offline Data Viewer" arrive here.
