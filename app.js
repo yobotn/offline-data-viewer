@@ -19,7 +19,11 @@
     expandAll: $('expandAll'), collapseAll: $('collapseAll'), saveBtn: $('saveBtn'), saveLabel: $('saveLabel'),
     meta: $('meta'), pathBar: $('pathBar'), pathText: $('pathText'), error: $('error'), errorText: $('errorText'),
     empty: $('empty'), tree: $('tree'), table: $('table'), text: $('text'),
-    compare: $('compare'), cmpHead: $('cmpHead'), cmpAName: $('cmpAName'), cmpBName: $('cmpBName'), cmpStats: $('cmpStats'),
+    compare: $('compare'), treeTools: $('treeTools'), cmpTools: $('cmpTools'), cmpInfo: $('cmpInfo'),
+    cmpModeSide: $('cmpModeSide'), cmpModeTree: $('cmpModeTree'), cmpMask: $('cmpMask'), cmpCopy: $('cmpCopy'), cmpCopyLabel: $('cmpCopyLabel'),
+    fsBtn: $('fsBtn'),
+    cmpSide: $('cmpSide'), sideBody: $('sideBody'), sideAName: $('sideAName'), sideBName: $('sideBName'),
+    cmpAName: $('cmpAName'), cmpBName: $('cmpBName'), cmpStats: $('cmpStats'),
     cmpOnly: $('cmpOnly'), cmpPrev: $('cmpPrev'), cmpNext: $('cmpNext'), cmpEdit: $('cmpEdit'), cmpSwap: $('cmpSwap'), cmpClear: $('cmpClear'),
     cmpLoad: $('cmpLoad'), cmpFile: $('cmpFile'), cmpFmt: $('cmpFmt'), cmpGo: $('cmpGo'), cmpCancel: $('cmpCancel'), cmpSrc: $('cmpSrc'),
     cmpErr: $('cmpErr'), cmpErrText: $('cmpErrText'), cmpNote: $('cmpNote'), cmpTree: $('cmpTree'), cmpDrop: $('cmpDrop'),
@@ -64,7 +68,13 @@
   let cmpChanges = [];   // add/del/chg diff nodes in document order
   let cmpIdx = -1;
   let cmpSel = null;
-  let onlyChanges = true;
+  let onlyChanges = true;   // "Changes" (tree) mode: hide unchanged siblings
+  let sideOnly = false;     // side-by-side mode: fold runs of unchanged lines
+  let cmpMode = 'side';     // 'side' | 'tree'
+  let cmpMask = false;      // Hide values: show types instead of values, on screen and when copying
+  let sideRows = [];        // flat list of aligned rows for the side-by-side view
+  let sideIndex = new Map(); // diff node -> first row index
+  let sideBuilt = null;
 
   /* ====================== Model ======================
    * node: { k: key/tag, t: type, v: primitive value, c: children[], a: attrs[[name,val]], p: parent, i: index,
@@ -632,6 +642,11 @@
       t.classList.toggle('active', on);
       t.setAttribute('aria-selected', on ? 'true' : 'false');
     });
+    const cmp = v === 'compare';
+    els.treeTools.hidden = cmp;
+    els.cmpTools.hidden = !cmp;
+    els.meta.hidden = cmp;
+    if (!cmp) els.cmpInfo.hidden = true;
     refreshTools();
     updatePathBar();
     showBody();
@@ -820,6 +835,7 @@
 
   function clearB() {
     cmpText = ''; cmpName = ''; cmpDoc = null; cmpRoot = null; cmpRendered = null; cmpMsg = '';
+    sideBuilt = null; sideRows = []; sideIndex = new Map(); els.sideBody.textContent = '';
     cmpChanges = []; cmpIdx = -1; cmpSel = null; cmpEditing = false; cmpStale = true;
     els.cmpSrc.value = ''; els.cmpSrc.placeholder = '…or paste B here';
     els.cmpFmt.value = 'auto';
@@ -831,6 +847,7 @@
   function computeCompare() {
     cmpStale = false;
     cmpRoot = null; cmpRendered = null; cmpMsg = ''; cmpChanges = []; cmpIdx = -1; cmpSel = null;
+    sideBuilt = null; sideRows = []; sideIndex = new Map();
     if (!doc || !cmpDoc) return;
     if ((doc.format === 'xml') !== (cmpDoc.format === 'xml')) {
       cmpMsg = `A is ${FORMATS[doc.format]} and B is ${FORMATS[cmpDoc.format]}. XML can only be compared with XML; every other format compares with each other.`;
@@ -858,7 +875,11 @@
   const dVis = (d) => (onlyChanges && d.kind === 'mod' ? dKids(d).filter((x) => x.kind !== 'eq') : dKids(d));
 
   // Short one-line form of a model node: [css class, text].
+  const MASK = { str: '‹text›', text: '‹text›', cdata: '‹text›', attr: '‹text›', num: '‹number›', bool: '‹true/false›', comment: '‹comment›' };
+  const maskText = (v) => (cmpMask ? MASK.str : v);
+
   function brief(n) {
+    if (cmpMask && MASK[n.t]) return ['mask', MASK[n.t]];
     switch (n.t) {
       case 'str': return ['s', JSON.stringify(n.v)];
       case 'num': return ['n', n.v];
@@ -873,7 +894,7 @@
       case 'doc': return ['summary', 'XML document'];
       case 'el': {
         const only = singleText(n);
-        if (only) return ['t', `<${n.k}>${only.v}</${n.k}>`];
+        if (only) return ['t', `<${n.k}>${maskText(only.v)}</${n.k}>`];
         return ['t', n.c.length ? `<${n.k}> ${summary(n)}` : `<${n.k}/>`];
       }
       default: return ['summary', summary(n)];
@@ -908,11 +929,11 @@
       const keep = d.kind === 'mod' ? n.a.filter(([an, av]) => d.b.a.some(([bn, bv]) => bn === an && bv === av)) : n.a;
       for (const [an, av] of keep) {
         line.appendChild(document.createTextNode(' '));
-        line.appendChild(span('a', an)); line.appendChild(span('p', '="')); line.appendChild(span('s', av)); line.appendChild(span('p', '"'));
+        line.appendChild(span('a', an)); line.appendChild(span('p', '="')); line.appendChild(span(cmpMask ? 'mask' : 's', maskText(av))); line.appendChild(span('p', '"'));
       }
       const only = d.kind !== 'mod' && singleText(n);
       if (!n.c.length) line.appendChild(span('p', ' />'));
-      else if (only) { line.appendChild(span('p', '>')); line.appendChild(span('s', only.v)); line.appendChild(span('p', `</${n.k}>`)); }
+      else if (only) { line.appendChild(span('p', '>')); line.appendChild(span(cmpMask ? 'mask' : 's', maskText(only.v))); line.appendChild(span('p', `</${n.k}>`)); }
       else { line.appendChild(span('p', '>')); if (d.kind !== 'mod') line.appendChild(span('summary', ' ' + summary(n))); }
       return;
     }
@@ -1006,6 +1027,7 @@
     cmpSel = d;
     if (d && d.el) d.el.classList.add('selected');
     updatePathBar();
+    if (cmpMode === 'side' && !els.cmpSide.hidden) renderSideWindow();
   }
 
   function updateCmpStats() {
@@ -1025,19 +1047,26 @@
     const loading = !hasB || cmpEditing;
     els.cmpLoad.hidden = !loading;
     els.cmpCancel.hidden = !hasB;
-    els.cmpHead.hidden = !hasB || loading;
+    els.cmpInfo.hidden = !hasB || loading;
     els.cmpAName.textContent = doc ? `${srcName || 'Untitled'} · ${FORMATS[doc.format]}` : 'empty';
     els.cmpBName.textContent = hasB ? `${cmpName || 'Untitled'} · ${FORMATS[cmpDoc.format]}` : '';
+    els.sideAName.textContent = els.cmpAName.textContent;
+    els.sideBName.textContent = els.cmpBName.textContent;
     let note = '';
     if (!doc) note = loading ? 'A is empty: put the first file in the input pane too.' : 'A is empty. Load the first file in the input pane.';
     else if (!loading && cmpMsg) note = cmpMsg;
     else if (!loading && cmpRoot && cmpRoot.kind === 'eq') note = 'No differences: A and B hold the same data. Key order and number formatting (1 vs 1.0) are ignored.';
     els.cmpNote.textContent = note;
     els.cmpNote.hidden = !note;
-    els.cmpTree.hidden = loading || !cmpRoot;
-    [els.cmpPrev, els.cmpNext].forEach((b) => { b.disabled = !cmpChanges.length; });
+    const side = cmpMode === 'side';
+    const show = !loading && !!cmpRoot;
+    els.cmpTree.hidden = !show || side;
+    els.cmpSide.hidden = !show || !side;
+    [els.cmpPrev, els.cmpNext].forEach((b) => { b.disabled = !show || !cmpChanges.length; });
+    [els.cmpOnly, els.cmpMask, els.cmpCopy, els.cmpModeSide, els.cmpModeTree].forEach((b) => { b.disabled = !show; });
     els.cmpSwap.disabled = !doc && !srcText;
-    if (!loading && cmpRoot && cmpRendered !== cmpRoot) renderCmpTree();
+    if (show && !side && cmpRendered !== cmpRoot) renderCmpTree();
+    if (show && side) { if (sideBuilt !== cmpRoot) buildSide(); renderSideWindow(); }
     updateCmpStats();
     refreshTools();
   }
@@ -1046,6 +1075,7 @@
     if (!cmpChanges.length) return;
     cmpIdx = (i + cmpChanges.length) % cmpChanges.length;
     const d = cmpChanges[cmpIdx];
+    if (cmpMode === 'side') { revealSide(d); updateCmpStats(); return; }
     let redraw = false;
     for (let x = d.p; x; x = x.p) if (!x.open) { x.open = true; redraw = true; }
     for (let x = d; x.p; x = x.p) {
@@ -1057,6 +1087,328 @@
     dSelect(d);
     updateCmpStats();
     if (d.el) d.el.scrollIntoView({ block: 'center' });
+  }
+
+
+  /* ---------- Side-by-side view ----------
+   * The diff tree is flattened into aligned rows: each row has a left (A) and right (B) cell, and an
+   * added or removed line leaves a blank cell on the other side, so both columns stay in step.
+   * A and B live in one scroll container, so they always scroll together. Rows have a fixed height
+   * and only the visible ones are in the DOM, so large files stay fast.
+   */
+  const RH = 22; // row height in px; must match .srow in style.css
+
+  function sidePush(d, depth, part, k) {
+    if (!sideIndex.has(d)) sideIndex.set(d, sideRows.length);
+    sideRows.push({ d, depth, part, k });
+  }
+  const notAttr = (x) => (x.a || x.b).t !== 'attr';
+  const changedAttrs = (d) => (d.kind === 'mod' && (d.a.t === 'el') ? d.c.filter((x) => !notAttr(x) && x.kind !== 'eq') : []);
+  const leafLike = (n) => !n.c || !n.c.length || !!singleText(n);
+
+  function sideKids(list, depth, gaps) {
+    let run = [];
+    // A single unchanged line is shown as is: a "⋯ 1 unchanged" row would take the same space.
+    const flush = () => {
+      if (run.length > 1) sideRows.push({ d: null, depth, part: 'gap', k: 'eq', gap: run.length });
+      else if (run.length) sideEmit(run[0], depth);
+      run = [];
+    };
+    for (const x of list) {
+      if (gaps && sideOnly && x.kind === 'eq') { run.push(x); continue; }
+      flush();
+      sideEmit(x, depth);
+    }
+    flush();
+  }
+
+  function sideEmit(d, depth) {
+    const n = d.kind === 'add' ? d.b : d.a;
+    if (n.t === 'doc') { sideKids(d.kind === 'mod' ? d.c : dKids(d), depth, d.kind === 'mod'); return; }
+    if (d.kind === 'chg') { sidePush(d, depth, 'line', 'chg'); return; }
+    if (d.kind === 'mod') {
+      // An element whose only content is text that changed reads best as one changed line.
+      if (singleText(d.a) && singleText(d.b)) { sidePush(d, depth, 'line', 'chg'); return; }
+      if (!d.open) { sidePush(d, depth, 'line', 'mod'); return; }
+      sidePush(d, depth, 'open', changedAttrs(d).length ? 'chg' : 'mod');
+      sideKids(d.c.filter(notAttr), depth + 1, true);
+      sidePush(d, depth, 'close', 'mod');
+      return;
+    }
+    if (leafLike(n) || !d.open) { sidePush(d, depth, 'line', d.kind); return; }
+    sidePush(d, depth, 'open', d.kind);
+    sideKids(dKids(d), depth + 1, false);
+    sidePush(d, depth, 'close', d.kind);
+  }
+
+  function buildSide() {
+    sideRows = []; sideIndex = new Map(); sideBuilt = cmpRoot;
+    if (cmpRoot) sideEmit(cmpRoot, 0);
+  }
+
+  // One cell: [{cls, text}] parts plus the index of the part holding the value (for highlighting).
+  function sideCell(n, row) {
+    const parts = [];
+    const put = (cls, text) => parts.push({ cls, text });
+    let vi = -1;
+    const d = row.d;
+    if (row.part === 'close') {
+      put('p', n.t === 'arr' ? ']' : n.t === 'obj' ? '}' : `</${n.k}>`);
+      return { parts, vi };
+    }
+    if (n.p && n.p.t === 'obj') { put('k', JSON.stringify(n.k)); put('p', ': '); }
+    if (n.t === 'el') {
+      const hot = new Set(changedAttrs(d).map((x) => (x.a || x.b).k));
+      put('p', '<'); put('t', n.k);
+      for (const [an, av] of n.a) {
+        put('p', ' '); put('a' + (hot.has(an) ? ' hl' : ''), an); put('p', '="');
+        put(cmpMask ? 'mask' : 's' + (hot.has(an) ? ' hl' : ''), maskText(av)); put('p', '"');
+      }
+      const only = singleText(n);
+      if (row.part === 'open') put('p', '>');
+      else if (!n.c.length) put('p', ' />');
+      else if (only) { put('p', '>'); vi = parts.length; put(cmpMask ? 'mask' : 's', maskText(only.v)); put('p', `</${n.k}>`); }
+      else { put('p', '>'); put('summary', ` ${summary(n)} `); put('p', `</${n.k}>`); }
+    } else if (n.t === 'obj' || n.t === 'arr') {
+      const [o, c] = n.t === 'arr' ? ['[', ']'] : ['{', '}'];
+      if (row.part === 'open') put('p', o);
+      else if (!n.c.length) put('p', o + c);
+      else { put('p', o + '…' + c); put('summary', ' ' + summary(n)); }
+    } else {
+      const [cls, text] = brief(n);
+      vi = parts.length; put(cls, text);
+    }
+    if (row.part === 'line' && d.kind === 'mod' && row.k === 'mod') {
+      if (d.add) put('c-add', `  +${d.add}`);
+      if (d.del) put('c-del', `  −${d.del}`);
+      if (d.chg) put('c-chg', `  ~${d.chg}`);
+    }
+    return { parts, vi };
+  }
+
+  // Mark the part of two values that differs (common start and end are left plain).
+  function markDiff(L, R) {
+    if (cmpMask || L.vi < 0 || R.vi < 0) return;
+    const a = L.parts[L.vi].text, b = R.parts[R.vi].text;
+    // Numbers, booleans, null: highlight the whole value. Text: only the part that differs.
+    if (!/(^| )s( |$)/.test(L.parts[L.vi].cls) || !/(^| )s( |$)/.test(R.parts[R.vi].cls)) {
+      L.parts[L.vi].cls += ' hl'; R.parts[R.vi].cls += ' hl';
+      return;
+    }
+    let i = 0;
+    while (i < a.length && i < b.length && a[i] === b[i]) i++;
+    let j = 0;
+    while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+    const split = (cell, t) => {
+      const p = cell.parts[cell.vi];
+      const mid = t.slice(i, t.length - j);
+      if (!mid) return;
+      cell.parts.splice(cell.vi, 1,
+        { cls: p.cls, text: t.slice(0, i) }, { cls: p.cls + ' hl', text: mid }, { cls: p.cls, text: t.slice(t.length - j) });
+    };
+    split(L, a); split(R, b);
+  }
+
+  function sideCellEl(cell, side, row) {
+    const el = document.createElement('div');
+    const kind = row.k;
+    const mark = side === 'L' ? (kind === 'del' ? '−' : kind === 'chg' ? '~' : '') : (kind === 'add' ? '+' : kind === 'chg' ? '~' : '');
+    el.className = 'sc ' + side + (cell ? '' : ' fill') + (mark ? ' x-' + kind : '');
+    if (!cell) return el;
+    el.style.paddingLeft = (22 + row.depth * 16) + 'px';
+    const g = document.createElement('span');
+    g.className = 'sg';
+    g.textContent = mark;
+    el.appendChild(g);
+    const n = cell.node;
+    const foldable = row.part === 'open' || (row.part === 'line' && row.d.kind !== 'chg' && !leafLike(n));
+    if (foldable) {
+      const t = document.createElement('span');
+      t.className = 'tog';
+      t.dataset.tog = '1';
+      t.textContent = row.part === 'open' ? '▼' : '▶';
+      el.appendChild(t);
+    }
+    let full = '';
+    for (const p of cell.parts) {
+      if (!p.text) continue;
+      const s = document.createElement('span');
+      s.className = p.cls;
+      s.textContent = p.text;
+      el.appendChild(s);
+      full += p.text;
+    }
+    if (full.length > 40) el.title = full.length > 2000 ? full.slice(0, 2000) + '…' : full;
+    return el;
+  }
+
+  function sideRowEl(i) {
+    const row = sideRows[i];
+    const el = document.createElement('div');
+    el.className = 'srow k-' + row.k;
+    el.style.top = (i * RH) + 'px';
+    el._i = i;
+    if (row.part === 'gap') {
+      el.classList.add('gaprow');
+      for (const side of ['L', 'R']) {
+        const c = document.createElement('div');
+        c.className = 'sc ' + side;
+        c.style.paddingLeft = (22 + row.depth * 16) + 'px';
+        c.appendChild(span('summary', `⋯ ${row.gap.toLocaleString()} unchanged`));
+        el.appendChild(c);
+      }
+      el.title = 'Show unchanged lines';
+      return el;
+    }
+    const d = row.d;
+    if (d === cmpSel && row.part !== 'close') el.classList.add('sel');
+    const nL = d.kind === 'add' ? null : d.a;
+    const nR = d.kind === 'del' ? null : (d.kind === 'eq' ? d.b || d.a : d.b);
+    const L = nL ? sideCell(nL, row) : null;
+    const R = nR ? sideCell(nR, row) : null;
+    if (L) L.node = nL;
+    if (R) R.node = nR;
+    if (L && R && row.k === 'chg' && row.part === 'line') markDiff(L, R);
+    el.appendChild(sideCellEl(L, 'L', row));
+    el.appendChild(sideCellEl(R, 'R', row));
+    return el;
+  }
+
+  let sideFrame = 0;
+  function renderSideWindow() {
+    sideFrame = 0;
+    const box = els.cmpSide, body = els.sideBody;
+    body.style.height = (sideRows.length * RH) + 'px';
+    const top = box.scrollTop - body.offsetTop;
+    const start = Math.max(0, Math.floor(top / RH) - 15);
+    const end = Math.min(sideRows.length, start + Math.ceil(box.clientHeight / RH) + 30);
+    const frag = document.createDocumentFragment();
+    for (let i = start; i < end; i++) frag.appendChild(sideRowEl(i));
+    body.textContent = '';
+    body.appendChild(frag);
+  }
+  const queueSide = () => { if (!sideFrame) sideFrame = requestAnimationFrame(renderSideWindow); };
+
+  function rebuildSide() {
+    const keep = els.cmpSide.scrollTop;
+    buildSide();
+    els.cmpSide.scrollTop = keep;
+    renderSideWindow();
+  }
+
+  function revealSide(d) {
+    let changed = false;
+    for (let x = d.p; x; x = x.p) if (!x.open) { x.open = true; changed = true; }
+    if (changed || sideBuilt !== cmpRoot) buildSide();
+    let x = d;
+    while (x && !sideIndex.has(x)) x = x.p; // attributes and element text sit on their element's line
+    const i = x ? sideIndex.get(x) : 0;
+    const box = els.cmpSide;
+    box.scrollTop = Math.max(0, els.sideBody.offsetTop + i * RH - box.clientHeight / 2 + RH);
+    cmpSel = d;
+    updatePathBar();
+    renderSideWindow();
+  }
+
+  function setCmpMode(m) {
+    cmpMode = m;
+    prefs.cmpMode = m; savePrefs();
+    syncCmpTools();
+    cmpRendered = null;
+    if (view === 'compare') renderCompare();
+    if (cmpSel && m === 'side' && !els.cmpSide.hidden) revealSide(cmpSel);
+  }
+
+  function syncCmpTools() {
+    const side = cmpMode === 'side';
+    els.cmpModeSide.setAttribute('aria-pressed', side ? 'true' : 'false');
+    els.cmpModeTree.setAttribute('aria-pressed', side ? 'false' : 'true');
+    els.cmpOnly.checked = side ? sideOnly : onlyChanges;
+    els.cmpMask.checked = cmpMask;
+    els.cmpCopy.title = cmpMask
+      ? 'Copy the list of changes for an AI assistant. Values are hidden: only paths, types and what changed.'
+      : 'Copy the list of changes, with paths and values, for an AI assistant. Turn on Hide values to leave the values out.';
+    els.cmpCopyLabel.textContent = 'Copy for AI';
+    els.cmpCopy.classList.toggle('masked', cmpMask);
+  }
+
+  /* ---------- Copy for AI ---------- */
+  function compact(n, max) {
+    let out = '', cut = false;
+    const put = (t) => {
+      if (cut) return;
+      if (out.length + t.length > max) { out += t.slice(0, Math.max(0, max - out.length)); cut = true; } else out += t;
+    };
+    const walk = (x) => {
+      if (cut) return;
+      switch (x.t) {
+        case 'obj':
+          put('{');
+          for (let i = 0; i < x.c.length && !cut; i++) { if (i) put(', '); put(JSON.stringify(String(x.c[i].k)) + ': '); walk(x.c[i]); }
+          put('}'); break;
+        case 'arr':
+          put('[');
+          for (let i = 0; i < x.c.length && !cut; i++) { if (i) put(', '); walk(x.c[i]); }
+          put(']'); break;
+        case 'el':
+          put('<' + x.k + x.a.map(([k, v]) => ` ${k}="${maskText(v)}"`).join('') + (x.c.length ? '>' : '/>'));
+          if (x.c.length) { for (let i = 0; i < x.c.length && !cut; i++) walk(x.c[i]); put(`</${x.k}>`); }
+          break;
+        case 'doc':
+          for (let i = 0; i < x.c.length && !cut; i++) walk(x.c[i]);
+          break;
+        default: put(brief(x)[1]);
+      }
+    };
+    walk(n);
+    return cut ? out + '…' : out;
+  }
+
+  function aiReport() {
+    const xml = doc.format === 'xml';
+    const MAX = 1000;
+    const lines = [];
+    const fmtList = doc.format === cmpDoc.format ? FORMATS[doc.format] : `${FORMATS[doc.format]} and ${FORMATS[cmpDoc.format]}`;
+    lines.push(`Differences between two ${fmtList} documents.`);
+    lines.push(`A (before): ${srcName || 'Untitled'} (${FORMATS[doc.format]})`);
+    lines.push(`B (after): ${cmpName || 'Untitled'} (${FORMATS[cmpDoc.format]})`);
+    lines.push(`Summary: ${cmpRoot.add} added, ${cmpRoot.del} removed, ${cmpRoot.chg} changed.`);
+    lines.push(`Compared as data, not text: key order${xml ? '' : ', whitespace and number formatting'} are ignored.`);
+    lines.push(`Paths are ${xml ? 'XPath' : 'JSONPath'}; removed and changed items use A's positions, added items use B's.`);
+    if (cmpMask) lines.push('Values are hidden on purpose; each value is replaced by its type, e.g. ‹text› or ‹number›.');
+    lines.push('Legend: "+" only in B, "-" only in A, "~" changed (A → B).');
+    lines.push('');
+    for (const d of cmpChanges.slice(0, MAX)) {
+      const pa = d.a ? pathOf(d.a, doc.format) : null;
+      const pb = d.b ? pathOf(d.b, cmpDoc.format) : null;
+      if (d.kind === 'add') lines.push(`+ ${pb}: ${compact(d.b, 240)}`);
+      else if (d.kind === 'del') lines.push(`- ${pa}: ${compact(d.a, 240)}`);
+      else lines.push(`~ ${pa}: ${compact(d.a, 160)} → ${compact(d.b, 160)}${pb && pb !== pa ? `   (in B: ${pb})` : ''}`);
+    }
+    if (cmpChanges.length > MAX) lines.push(`… and ${(cmpChanges.length - MAX).toLocaleString()} more changes not listed.`);
+    return lines.join('\n') + '\n';
+  }
+
+  function copyText(t) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t);
+    return new Promise((ok, fail) => {
+      const ta = document.createElement('textarea');
+      ta.value = t; ta.setAttribute('readonly', ''); ta.className = 'offscreen';
+      document.body.appendChild(ta); ta.select();
+      const done = document.execCommand('copy');
+      ta.remove();
+      if (done) ok(); else fail(new Error('copy failed'));
+    });
+  }
+
+  function copyForAI() {
+    if (!cmpRoot || !doc || !cmpDoc) return;
+    const n = cmpChanges.length;
+    copyText(aiReport()).then(() => {
+      els.cmpCopyLabel.textContent = n ? `Copied ${n.toLocaleString()} change${n === 1 ? '' : 's'}${cmpMask ? ' (values hidden)' : ''}` : 'Copied: no changes';
+      els.cmpCopy.classList.add('copied');
+      setTimeout(() => { els.cmpCopy.classList.remove('copied'); syncCmpTools(); }, 1600);
+    }, () => { els.cmpCopyLabel.textContent = 'Copy failed'; setTimeout(syncCmpTools, 1600); });
   }
 
   function swapAB() {
@@ -1334,8 +1686,8 @@
 
   els.pathBar.addEventListener('click', () => {
     const t = els.pathBar._path;
-    if (!t || !navigator.clipboard) return;
-    navigator.clipboard.writeText(t).then(() => {
+    if (!t) return;
+    copyText(t).then(() => {
       els.pathBar.classList.add('copied');
       els.pathText.textContent = 'Copied ' + t;
       setTimeout(() => { els.pathBar.classList.remove('copied'); updatePathBar(); }, 1200);
@@ -1422,7 +1774,32 @@
   });
   els.cmpClear.addEventListener('click', clearB);
   els.cmpSwap.addEventListener('click', swapAB);
+  els.cmpModeSide.addEventListener('click', () => setCmpMode('side'));
+  els.cmpModeTree.addEventListener('click', () => setCmpMode('tree'));
+  els.cmpCopy.addEventListener('click', copyForAI);
+  els.cmpMask.addEventListener('change', () => {
+    cmpMask = els.cmpMask.checked;
+    prefs.cmpMask = cmpMask; savePrefs();
+    syncCmpTools();
+    if (cmpRoot) { if (cmpMode === 'side') renderSideWindow(); else { const sel = cmpSel; renderCmpTree(); if (sel && sel.el) dSelect(sel); } }
+  });
+  els.cmpSide.addEventListener('scroll', queueSide, { passive: true });
+  if ('ResizeObserver' in window) new ResizeObserver(() => { if (!els.cmpSide.hidden) queueSide(); }).observe(els.cmpSide);
+  els.sideBody.addEventListener('click', (e) => {
+    const rowEl = e.target.closest('.srow');
+    if (!rowEl) return;
+    const row = sideRows[rowEl._i];
+    if (row.part === 'gap') { sideOnly = false; syncCmpTools(); rebuildSide(); return; }
+    const d = row.d;
+    if (e.target.closest('[data-tog]') || e.detail === 2) { d.open = row.part !== 'open'; rebuildSide(); }
+    cmpSel = d;
+    const at = cmpChanges.indexOf(d);
+    if (at >= 0) cmpIdx = at;
+    updatePathBar(); updateCmpStats(); renderSideWindow();
+  });
+  els.sideBody.addEventListener('mousedown', (e) => { if (e.detail > 1) e.preventDefault(); });
   els.cmpOnly.addEventListener('change', () => {
+    if (cmpMode === 'side') { sideOnly = els.cmpOnly.checked; if (cmpRoot) rebuildSide(); return; }
     onlyChanges = els.cmpOnly.checked;
     if (cmpRoot) { const sel = cmpSel; renderCmpTree(); if (sel && sel.el) dSelect(sel); else dSelect(null); }
   });
@@ -1462,14 +1839,44 @@
   document.addEventListener('keydown', (e) => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName);
     if (e.key === '/' && !typing && doc && view !== 'compare') { e.preventDefault(); els.search.focus(); els.search.select(); }
+    if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'f' || e.key === 'F')) {
+      e.preventDefault(); toggleFullscreen();
+    }
+    if (e.key === 'Escape' && maxed && !typing) setMax(false);
     if (view === 'compare' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'n' || e.key === 'N')) {
       e.preventDefault(); gotoChange(cmpIdx + (e.shiftKey ? -1 : 1));
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') { e.preventDefault(); els.file.click(); }
   });
 
+  /* ====================== Full screen ======================
+   * The viewer pane fills the page (works everywhere), and the browser's full screen is requested on top
+   * when it is allowed. Leaving either one (button, F or Esc) leaves both. */
+  let maxed = false;
+  function setMax(on) {
+    maxed = on;
+    document.body.classList.toggle('maxview', on);
+    if (on && document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+    if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    syncFsBtn();
+    if (!els.cmpSide.hidden) queueSide();
+  }
+  const toggleFullscreen = () => setMax(!maxed);
+  els.fsBtn.addEventListener('click', toggleFullscreen);
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && maxed) setMax(false); });
+  function syncFsBtn() {
+    const on = maxed;
+    els.fsBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    els.fsBtn.title = on ? 'Exit full screen (F or Esc)' : 'Full screen (F)';
+    els.fsBtn.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen');
+    els.fsBtn.querySelector('use').setAttribute('href', on ? '#i-fs-exit' : '#i-fs');
+  }
+
   /* ====================== Start ====================== */
   applyLayout();
+  cmpMode = prefs.cmpMode === 'tree' ? 'tree' : 'side';
+  cmpMask = !!prefs.cmpMask;
+  syncCmpTools();
   refreshTools();
   updateSrcInfo();
   showBody();

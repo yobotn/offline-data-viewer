@@ -75,7 +75,8 @@
         "Copyable JSONPath and XPath for any node",
         "Resizable side-by-side or stacked panes",
         "Convert any supported format to JSON",
-        "Compare two files and see what was added, removed or changed, even across formats",
+        "Compare two files side by side and see what was added, removed or changed, even across formats",
+        "Hide values and copy the differences for an AI assistant",
         "Installable and works offline"
       ],
       "author": { "@type": "Person", "name": "yobotn", "url": "https://github.com/yobotn" },
@@ -94,7 +95,7 @@
 }
 </script>
 
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 
@@ -127,6 +128,8 @@
     <symbol id="i-compare" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5V14a4 4 0 0 0 4 4h5.5M18 15.5V10a4 4 0 0 0-4-4H8.5"/><path d="m13 15.5 2.5 2.5-2.5 2.5M11 3.5 8.5 6 11 8.5"/></symbol>
     <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4 4 7l3 3M4 7h13M17 20l3-3-3-3M20 17H7"/></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m14 6 4 4"/></symbol>
+    <symbol id="i-fs" viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></symbol>
+    <symbol id="i-fs-exit" viewBox="0 0 24 24"><path d="M9 4v4a1 1 0 0 1-1 1H4M20 9h-4a1 1 0 0 1-1-1V4M15 20v-4a1 1 0 0 1 1-1h4M4 15h4a1 1 0 0 1 1 1v4"/></symbol>
     <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="7" r="1" fill="currentColor"/><circle cx="15" cy="7" r="1" fill="currentColor"/><circle cx="9" cy="12" r="1" fill="currentColor"/><circle cx="15" cy="12" r="1" fill="currentColor"/><circle cx="9" cy="17" r="1" fill="currentColor"/><circle cx="15" cy="17" r="1" fill="currentColor"/></symbol>
   </defs>
 </svg>
@@ -136,7 +139,7 @@
     <svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg>
     <span class="brand-text"><b>Offline Data Viewer</b><small>JSON · XML · YAML · CSV · TOML · INI · .env</small></span>
   </a>
-  <span class="badge" title="The page's Content-Security-Policy blocks every outbound request. Files are read with the FileReader API and never uploaded.">
+  <span class="badge" title="The page's Content-Security-Policy blocks every outbound request. Files are read with the FileReader API and never uploaded. Open source (MIT), static files only, no cookies, no analytics.">
     <svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg><span>100% local</span>
   </span>
   <div class="spacer"></div>
@@ -222,6 +225,7 @@
         <button class="tab" data-view="text" role="tab" aria-selected="false" type="button"><svg class="ic" aria-hidden="true"><use href="#i-code"/></svg><span>Pretty</span></button>
         <button class="tab" data-view="compare" role="tab" aria-selected="false" type="button" title="Compare with a second file"><svg class="ic" aria-hidden="true"><use href="#i-compare"/></svg><span>Compare</span></button>
       </div>
+      <div id="treeTools" class="tooltray">
       <div class="searchbox">
         <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
         <input id="search" type="search" placeholder="Search keys & values  ( / )" autocomplete="off" aria-label="Search">
@@ -234,9 +238,31 @@
         <button id="collapseAll" class="btn icon-only sm" type="button" title="Collapse all" aria-label="Collapse all"><svg class="ic" aria-hidden="true"><use href="#i-collapse"/></svg></button>
         <button id="saveBtn" class="btn sm" type="button" title="Save the pretty-printed result to your computer"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg><span id="saveLabel">Save</span></button>
       </div>
+      </div>
+      <div id="cmpTools" class="tooltray" hidden>
+        <div class="seg" role="group" aria-label="Compare layout">
+          <button id="cmpModeSide" class="segbtn" type="button" aria-pressed="true" title="A and B side by side, scrolling together"><svg class="ic" aria-hidden="true"><use href="#i-cols"/></svg><span>Side by side</span></button>
+          <button id="cmpModeTree" class="segbtn" type="button" aria-pressed="false" title="Only the list of changes, as a tree"><svg class="ic" aria-hidden="true"><use href="#i-tree"/></svg><span>Changes</span></button>
+        </div>
+        <label class="check" title="Fold away the parts that are the same in A and B"><input id="cmpOnly" type="checkbox"><span>Only changes</span></label>
+        <label class="check" title="Show the type of each value instead of the value itself, on screen and when copying"><input id="cmpMask" type="checkbox"><span>Hide values</span></label>
+        <div class="spacer"></div>
+        <button id="cmpPrev" class="btn icon-only sm" type="button" title="Previous change (Shift+N)" aria-label="Previous change"><svg class="ic" aria-hidden="true"><use href="#i-up"/></svg></button>
+        <button id="cmpNext" class="btn icon-only sm" type="button" title="Next change (N)" aria-label="Next change"><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button>
+        <button id="cmpCopy" class="btn sm" type="button"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg><span id="cmpCopyLabel">Copy for AI</span></button>
+      </div>
+      <button id="fsBtn" class="btn icon-only sm" type="button" title="Full screen (F)" aria-label="Full screen" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-fs"/></svg></button>
     </div>
     <div class="subbar">
       <span id="meta" class="meta"></span>
+      <span id="cmpInfo" class="cmp-info" hidden>
+        <b class="ab ab-a" title="The document in the input pane">A</b><span id="cmpAName" class="cmp-name"></span>
+        <button id="cmpSwap" class="btn ghost icon-only sm" type="button" title="Swap A and B: B moves to the input pane" aria-label="Swap A and B"><svg class="ic" aria-hidden="true"><use href="#i-swap"/></svg></button>
+        <b class="ab ab-b">B</b><span id="cmpBName" class="cmp-name"></span>
+        <button id="cmpEdit" class="btn ghost icon-only sm" type="button" title="Replace or edit B" aria-label="Edit B"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg></button>
+        <button id="cmpClear" class="btn ghost icon-only sm" type="button" title="Remove B from memory" aria-label="Remove B"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button>
+        <span id="cmpStats" class="cmp-stats" aria-live="polite"></span>
+      </span>
       <button id="pathBar" class="pathbar" type="button" title="Click to copy path" disabled>
         <svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg><span id="pathText">Select a node to see its path</span>
       </button>
@@ -253,6 +279,7 @@
           <li><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> move around the tree</li>
           <li>Drag the divider to resize; switch layout from the top bar</li>
           <li><b>Compare</b> tab: diff two files, even JSON against YAML</li>
+          <li><kbd>F</kbd> full screen</li>
         </ul>
       </div>
       <div id="tree" class="tree" tabindex="0" role="tree" aria-label="Data tree" hidden></div>
@@ -261,20 +288,6 @@
 
       <!-- ============ COMPARE ============ -->
       <div id="compare" class="compare" hidden>
-        <div id="cmpHead" class="cmp-head" hidden>
-          <span class="cmp-files">
-            <b class="ab ab-a" title="The document in the input pane">A</b><span id="cmpAName"></span>
-            <b class="ab ab-b">B</b><span id="cmpBName"></span>
-          </span>
-          <span id="cmpStats" class="cmp-stats" aria-live="polite"></span>
-          <div class="spacer"></div>
-          <label class="check" title="Hide parts that are the same in A and B"><input id="cmpOnly" type="checkbox" checked><span>Only changes</span></label>
-          <button id="cmpPrev" class="btn icon-only sm" type="button" title="Previous change (Shift+N)" aria-label="Previous change"><svg class="ic" aria-hidden="true"><use href="#i-up"/></svg></button>
-          <button id="cmpNext" class="btn icon-only sm" type="button" title="Next change (N)" aria-label="Next change"><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button>
-          <button id="cmpEdit" class="btn sm" type="button" title="Replace or edit B"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg><span>Edit B</span></button>
-          <button id="cmpSwap" class="btn sm" type="button" title="Swap A and B: B moves to the input pane"><svg class="ic" aria-hidden="true"><use href="#i-swap"/></svg><span>Swap</span></button>
-          <button id="cmpClear" class="btn icon-only sm" type="button" title="Remove B from memory" aria-label="Remove B"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button>
-        </div>
 
         <div id="cmpLoad" class="cmp-load">
           <div class="cmp-intro">
@@ -296,6 +309,13 @@
         </div>
 
         <p id="cmpNote" class="table-note" hidden></p>
+        <div id="cmpSide" class="side" tabindex="0" aria-label="A and B side by side" hidden>
+          <div class="side-head">
+            <div class="sh"><b class="ab ab-a">A</b><span id="sideAName"></span></div>
+            <div class="sh"><b class="ab ab-b">B</b><span id="sideBName"></span></div>
+          </div>
+          <div id="sideBody" class="side-body"></div>
+        </div>
         <div id="cmpTree" class="tree difftree" tabindex="0" role="tree" aria-label="Differences between A and B" hidden></div>
         <div id="cmpDrop" class="drop-overlay" hidden>
           <svg aria-hidden="true"><use href="#i-upload"/></svg>
@@ -306,14 +326,10 @@
   </section>
 </div>
 
-<footer class="foot">
-  <span>Open source (MIT) · static files only · no cookies, no analytics</span>
-  <a href="https://github.com/yobotn/offline-data-viewer" rel="noopener noreferrer" target="_blank"><svg class="ic" aria-hidden="true"><use href="#i-github"/></svg>yobotn/offline-data-viewer</a>
-</footer>
 
 <noscript><p class="noscript">This viewer needs JavaScript. It runs only in your browser and never sends your data anywhere.</p></noscript>
-<script src="parsers.js?v=6"></script>
-<script src="diff.js?v=6"></script>
-<script src="app.js?v=6"></script>
+<script src="parsers.js?v=7"></script>
+<script src="diff.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
