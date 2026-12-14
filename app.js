@@ -647,6 +647,7 @@
     els.cmpTools.hidden = !cmp;
     els.meta.hidden = cmp;
     if (!cmp) els.cmpInfo.hidden = true;
+    queueFit();
     refreshTools();
     updatePathBar();
     showBody();
@@ -1034,10 +1035,17 @@
     const box = els.cmpStats;
     box.textContent = '';
     if (!cmpRoot) return;
-    if (cmpRoot.kind === 'eq') { box.appendChild(span('c-same', 'Identical')); return; }
-    if (cmpRoot.add) box.appendChild(span('c-add', `+${cmpRoot.add.toLocaleString()} added`));
-    if (cmpRoot.del) box.appendChild(span('c-del', `−${cmpRoot.del.toLocaleString()} removed`));
-    if (cmpRoot.chg) box.appendChild(span('c-chg', `~${cmpRoot.chg.toLocaleString()} changed`));
+    if (cmpRoot.kind === 'eq') { box.appendChild(span('c-same', 'Identical')); box.title = ''; return; }
+    const stat = (cls, sign, n, word) => {
+      if (!n) return;
+      const s = span(cls, sign + n.toLocaleString());
+      s.appendChild(span('w', ' ' + word));
+      box.appendChild(s);
+    };
+    stat('c-add', '+', cmpRoot.add, 'added');
+    stat('c-del', '−', cmpRoot.del, 'removed');
+    stat('c-chg', '~', cmpRoot.chg, 'changed');
+    box.title = `${cmpRoot.add} added, ${cmpRoot.del} removed, ${cmpRoot.chg} changed`;
     if (cmpIdx >= 0) box.appendChild(span('summary', `${cmpIdx + 1}/${cmpChanges.length.toLocaleString()}`));
   }
 
@@ -1323,13 +1331,14 @@
     const side = cmpMode === 'side';
     els.cmpModeSide.setAttribute('aria-pressed', side ? 'true' : 'false');
     els.cmpModeTree.setAttribute('aria-pressed', side ? 'false' : 'true');
-    els.cmpOnly.checked = side ? sideOnly : onlyChanges;
-    els.cmpMask.checked = cmpMask;
+    els.cmpOnly.setAttribute('aria-pressed', (side ? sideOnly : onlyChanges) ? 'true' : 'false');
+    els.cmpMask.setAttribute('aria-pressed', cmpMask ? 'true' : 'false');
     els.cmpCopy.title = cmpMask
       ? 'Copy the list of changes for an AI assistant. Values are hidden: only paths, types and what changed.'
       : 'Copy the list of changes, with paths and values, for an AI assistant. Turn on Hide values to leave the values out.';
     els.cmpCopyLabel.textContent = 'Copy for AI';
     els.cmpCopy.classList.toggle('masked', cmpMask);
+    queueFit();
   }
 
   /* ---------- Copy for AI ---------- */
@@ -1407,6 +1416,7 @@
     copyText(aiReport()).then(() => {
       els.cmpCopyLabel.textContent = n ? `Copied ${n.toLocaleString()} change${n === 1 ? '' : 's'}${cmpMask ? ' (values hidden)' : ''}` : 'Copied: no changes';
       els.cmpCopy.classList.add('copied');
+      queueFit();
       setTimeout(() => { els.cmpCopy.classList.remove('copied'); syncCmpTools(); }, 1600);
     }, () => { els.cmpCopyLabel.textContent = 'Copy failed'; setTimeout(syncCmpTools, 1600); });
   }
@@ -1777,8 +1787,8 @@
   els.cmpModeSide.addEventListener('click', () => setCmpMode('side'));
   els.cmpModeTree.addEventListener('click', () => setCmpMode('tree'));
   els.cmpCopy.addEventListener('click', copyForAI);
-  els.cmpMask.addEventListener('change', () => {
-    cmpMask = els.cmpMask.checked;
+  els.cmpMask.addEventListener('click', () => {
+    cmpMask = !cmpMask;
     prefs.cmpMask = cmpMask; savePrefs();
     syncCmpTools();
     if (cmpRoot) { if (cmpMode === 'side') renderSideWindow(); else { const sel = cmpSel; renderCmpTree(); if (sel && sel.el) dSelect(sel); } }
@@ -1798,9 +1808,10 @@
     updatePathBar(); updateCmpStats(); renderSideWindow();
   });
   els.sideBody.addEventListener('mousedown', (e) => { if (e.detail > 1) e.preventDefault(); });
-  els.cmpOnly.addEventListener('change', () => {
-    if (cmpMode === 'side') { sideOnly = els.cmpOnly.checked; if (cmpRoot) rebuildSide(); return; }
-    onlyChanges = els.cmpOnly.checked;
+  els.cmpOnly.addEventListener('click', () => {
+    if (cmpMode === 'side') { sideOnly = !sideOnly; syncCmpTools(); if (cmpRoot) rebuildSide(); return; }
+    onlyChanges = !onlyChanges;
+    syncCmpTools();
     if (cmpRoot) { const sel = cmpSel; renderCmpTree(); if (sel && sel.el) dSelect(sel); else dSelect(null); }
   });
   els.cmpNext.addEventListener('click', () => gotoChange(cmpIdx + 1));
@@ -1848,6 +1859,28 @@
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') { e.preventDefault(); els.file.click(); }
   });
+
+  /* ====================== Toolbar fit ======================
+   * The viewer toolbar starts with every label and, only while it doesn't fit, gives labels up one step
+   * at a time (see .f-* in style.css), ending with a deliberate two-row layout. Measuring beats fixed
+   * breakpoints here: the tools differ per view and the pane can be any width. */
+  const FIT_STEPS = ['f-seg', 'f-act', 'f-tgl', 'f-tabs', 'f-two', 'f-tabs2'];
+  const toolbarEl = els.viewPane.querySelector('.toolbar');
+  const tabsEl = toolbarEl.querySelector('.tabs');
+  let fitFrame = 0;
+  function fitToolbar() {
+    fitFrame = 0;
+    toolbarEl.classList.remove(...FIT_STEPS);
+    const tray = view === 'compare' ? els.cmpTools : els.treeTools;
+    const over = () => [toolbarEl, tray, tabsEl].some((e) => e.scrollWidth > e.clientWidth + 1);
+    for (const step of FIT_STEPS) {
+      if (!over()) break;
+      toolbarEl.classList.add(step);
+    }
+  }
+  const queueFit = () => { if (!fitFrame) fitFrame = requestAnimationFrame(fitToolbar); };
+  if ('ResizeObserver' in window) new ResizeObserver(queueFit).observe(els.viewPane);
+  window.addEventListener('resize', queueFit);
 
   /* ====================== Full screen ======================
    * The viewer pane fills the page (works everywhere), and the browser's full screen is requested on top

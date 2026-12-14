@@ -64,7 +64,8 @@ code { font-family: var(--mono); font-size: .92em; }
 :is(.btn, .tab, .select, .splitter, .linkbtn, .pathbar, input, textarea, .tree, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .select {
   height: 30px; font: inherit; font-size: 13px; padding: 0 8px; border-radius: 8px;
-  border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; max-width: 150px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer;
+  flex: 0 1 150px; min-width: 84px; max-width: 150px; text-overflow: ellipsis;
 }
 .linkbtn { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
 
@@ -76,10 +77,10 @@ code { font-family: var(--mono); font-size: .92em; }
 .brand { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; min-width: 0; }
 .logo { width: 30px; height: 30px; color: var(--accent); flex: none; }
 .brand-text { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
-.brand-text b { font-size: 15px; letter-spacing: -.01em; }
+.brand-text b { font-size: 15px; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brand-text small { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .badge {
-  display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600;
+  flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600;
   color: var(--ok); background: var(--ok-soft); border-radius: 99px; padding: 3px 10px 3px 8px; white-space: nowrap;
 }
 .spacer { flex: 1; }
@@ -93,8 +94,11 @@ code { font-family: var(--mono); font-size: .92em; }
   display: flex; flex-direction: column; min-width: 0; min-height: 0;
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden;
 }
-.input-pane { flex: 0 0 var(--split); }
+.input-pane { flex: 0 1 var(--split); }
 .view-pane { flex: 1 1 0; }
+/* Side by side, neither pane gets too narrow for its own toolbar; the divider stops there. */
+.workspace[data-layout="row"] .input-pane { min-width: 200px; }
+.workspace[data-layout="row"] .view-pane { min-width: 320px; }
 .workspace.input-hidden .input-pane, .workspace.input-hidden .splitter { display: none; }
 
 .splitter {
@@ -112,15 +116,17 @@ body.resizing[data-dir="row"] { cursor: col-resize; }
 body.resizing[data-dir="col"] { cursor: row-resize; }
 
 .pane-head {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-height: 48px;
   padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--panel);
 }
-.pane-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; margin-right: 2px; }
+.pane-title { flex: none; display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; margin-right: 2px; }
+.pane-head > .btn, .pane-head > label.btn, .tool-group, .tabs, #fsBtn { flex: none; }
 .pane-foot {
-  display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  display: flex; justify-content: space-between; gap: 8px; flex-wrap: nowrap; white-space: nowrap;
   padding: 6px 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted);
 }
-.foot-note { display: inline-flex; align-items: center; gap: 5px; }
+#srcInfo { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.foot-note { flex: none; display: inline-flex; align-items: center; gap: 5px; }
 .foot-note .ic { width: 14px; height: 14px; color: var(--ok); }
 
 /* ================= Input: drop zone + editor ================= */
@@ -160,7 +166,7 @@ body.resizing[data-dir="col"] { cursor: row-resize; }
 .toolbar { gap: 8px; }
 .tabs { display: inline-flex; padding: 2px; gap: 2px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; }
 .tab {
-  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 24px; padding: 0 10px; white-space: nowrap;
   font: inherit; font-size: 12px; font-weight: 500; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer;
 }
 .tab:hover { color: var(--fg); }
@@ -168,19 +174,21 @@ body.resizing[data-dir="col"] { cursor: row-resize; }
 .tab:disabled { opacity: .4; cursor: default; }
 .tab .ic { width: 14px; height: 14px; }
 .searchbox {
-  flex: 1 1 200px; min-width: 160px; display: flex; align-items: center; gap: 2px; height: 30px; padding: 0 2px 0 8px;
+  flex: 1 1 200px; min-width: 200px; display: flex; align-items: center; gap: 2px; height: 30px; padding: 0 2px 0 8px;
   border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--muted);
 }
 .searchbox:focus-within { border-color: var(--accent); }
 #search { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 13px; padding: 0 6px; }
 .hits { font-size: 11px; color: var(--muted); white-space: nowrap; padding: 0 4px; }
 .tool-group { display: inline-flex; gap: 4px; }
+.toolbar .btn.sm { height: 30px; }
+.toolbar .btn.icon-only.sm { width: 30px; }
 
-.subbar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-.meta { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.subbar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); flex-wrap: nowrap; min-height: 39px; }
+.meta { flex: 0 1 auto; min-width: 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
 .meta:empty { display: none; }
 .pathbar {
-  flex: 1 1 200px; min-width: 0; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px;
+  flex: 1 1 160px; min-width: 0; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px;
   font: 12px var(--mono); color: var(--muted); background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; cursor: copy; text-align: left;
 }
 .pathbar:disabled { cursor: default; }
@@ -245,14 +253,18 @@ mark.cur { background: var(--hit-cur); }
 
 /* Compare */
 .compare { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
-.tooltray { flex: 1 1 320px; min-width: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.cmp-info { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
-.cmp-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
+.tooltray { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+.tooltray > * { flex: none; }
+.tooltray > .searchbox { flex: 1 1 200px; }
+.tooltray > .spacer { flex: 1 1 0; min-width: 0; }
+.cmp-info { flex: 0 1 auto; display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: nowrap; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.cmp-info > * { flex: none; }
+.cmp-info > .cmp-name { flex: 0 1 auto; min-width: 3em; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .cmp-info .btn.sm { width: 24px; height: 24px; }
-.cmp-info .cmp-stats { margin-left: 6px; }
+.cmp-info .cmp-stats { margin-left: 4px; }
 .seg { display: inline-flex; padding: 2px; gap: 2px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; }
 .segbtn {
-  display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 24px; padding: 0 9px; white-space: nowrap;
   font: inherit; font-size: 12px; font-weight: 500; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer;
 }
 .segbtn:hover:not(:disabled) { color: var(--fg); }
@@ -260,7 +272,6 @@ mark.cur { background: var(--hit-cur); }
 .segbtn:disabled { opacity: .45; cursor: default; }
 .segbtn .ic { width: 14px; height: 14px; }
 .segbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.check:has(input:disabled) { opacity: .45; cursor: default; }
 .btn.copied { color: var(--ok); border-color: var(--ok); }
 .btn.masked::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); margin-left: 2px; }
 .mask { color: var(--muted); font-style: italic; }
@@ -302,8 +313,6 @@ body.maxview .view-pane { position: fixed; inset: 0; z-index: 50; border: 0; bor
 .c-del { color: var(--del); }
 .c-chg { color: var(--chg); }
 .c-same { color: var(--ok); }
-.check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg); cursor: pointer; user-select: none; white-space: nowrap; }
-.check input { margin: 0; accent-color: var(--accent); }
 .cmp-load { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px; overflow: auto; }
 .cmp-intro { display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 540px; margin: 0 auto; text-align: center; color: var(--muted); }
 .cmp-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
@@ -329,17 +338,18 @@ body.maxview .view-pane { position: fixed; inset: 0; z-index: 50; border: 0; bor
 
 .noscript { margin: 16px; padding: 12px; border-radius: 8px; background: var(--err-bg); color: var(--err-fg); text-align: center; }
 
-/* ================= Responsive ================= */
+/* ================= Responsive =================
+ * Viewport rules only set page chrome. Everything inside a pane follows the pane's own width
+ * (container queries), because panes can be resized and stacked.
+ * Rule of thumb: every bar stays on ONE line. As room shrinks, labels give way to icons in a fixed
+ * order and names are shortened with an ellipsis. Below 560px the viewer toolbar uses two rows on
+ * purpose: view tabs on top, tools underneath.
+ */
 @media (max-width: 760px) {
   .bar { padding: 8px 12px; gap: 8px; }
   .brand-text small { display: none; }
   .workspace { padding: 8px; }
   .pane-head { padding: 6px 8px; }
-  .btn span, .tab span { display: none; }
-  .btn.primary span, label.btn span { display: inline; }
-  .btn:not(.icon-only):has(.ic) { padding: 0 9px; }
-  .tab { padding: 0 9px; }
-  .searchbox { order: 5; flex-basis: 100%; }
   .tablewrap th, .tablewrap td { max-width: 220px; }
 }
 @media (max-width: 420px) {
@@ -351,25 +361,56 @@ body.maxview .view-pane { position: fixed; inset: 0; z-index: 50; border: 0; bor
   * { transition: none !important; scroll-behavior: auto !important; }
 }
 
-/* Panes adapt to their own width (they can be resized), not just the viewport. */
 .pane { container-type: inline-size; }
-@container (max-width: 430px) {
-  .pane-head .btn:not(.primary) span, .tab span { display: none; }
-  .pane-head .btn:not(.icon-only):not(.primary) { padding: 0 8px; }
-  .select { max-width: 112px; }
+
+/* ---- Viewer toolbar ----
+ * app.js (fitToolbar) measures the toolbar and adds these steps one at a time, in this order, only
+ * while it doesn't fit. So it always shows as many labels as there is room for, at any width. */
+.toolbar.f-seg .segbtn span { display: none; }
+.toolbar.f-seg .segbtn { padding: 0 7px; }
+.toolbar.f-act #cmpCopy span, .toolbar.f-act #saveBtn span { display: none; }
+.toolbar.f-act #cmpCopy, .toolbar.f-act #saveBtn { width: 30px; padding: 0; justify-content: center; }
+.toolbar.f-tgl .tgl span { display: none; }
+.toolbar.f-tgl .tgl { width: 30px; padding: 0; justify-content: center; }
+.toolbar.f-tabs .tab span { display: none; }
+.toolbar.f-tabs .tab { padding: 0 9px; }
+.toolbar.f-tabs .searchbox, .toolbar.f-two .searchbox { min-width: 110px; }
+/* Last step: two rows on purpose. View tabs share the top row, tools get the whole second row. */
+.toolbar.f-two { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 8px; }
+.toolbar.f-two > .tabs { grid-column: 1; grid-row: 1; display: flex; }
+.toolbar.f-two > #fsBtn { grid-column: 2; grid-row: 1; }
+.toolbar.f-two > .tooltray { grid-column: 1 / -1; grid-row: 2; }
+.toolbar.f-two .tab { flex: 1 1 0; }
+.toolbar.f-two .tab span { display: inline; }
+.toolbar.f-two.f-tabs2 .tab span { display: none; }
+
+@container (max-width: 900px) {
+  .cmp-stats .w { display: none; }
+}
+@container (max-width: 680px) {
+  /* Compare info line: file names and stats need the room more than the path. */
+  .subbar:has(.cmp-info:not([hidden])) .pathbar { display: none; }
+  .cmp-info > .cmp-name { max-width: none; }
+}
+
+/* ---- Input pane header ---- */
+@container (max-width: 440px) {
+  #sampleBtn span { display: none; }
+  #sampleBtn { width: 32px; padding: 0; justify-content: center; }
   .pane-foot .foot-note { display: none; }
 }
-@container (max-width: 560px) {
-  .searchbox { order: 5; flex-basis: 100%; }
-  .segbtn span, #cmpCopy span { display: none; }
-  .cmp-name { max-width: 120px; }
-  .tool-group .btn span { display: none; }
-  .subbar .meta { flex-basis: 100%; }
-}
-@container (max-width: 380px) {
+@container (max-width: 360px) {
   .pane-title { display: none; }
 }
-@container (max-width: 1000px) {
-  .segbtn span { display: none; }
-  .segbtn { padding: 0 7px; }
+@container (max-width: 280px) {
+  .pane-head label.btn.primary span { display: none; }
+  .pane-head label.btn.primary { width: 32px; padding: 0; justify-content: center; }
+}
+@container (max-width: 230px) {
+  .pane-head #sampleBtn { display: none; } /* still reachable from the empty viewer ("try a sample") */
+  .pane-head .select { min-width: 64px; }
+  .pane-head { gap: 6px; }
+}
+@container (max-width: 180px) {
+  .pane-head #clearBtn { display: none; }
 }

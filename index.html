@@ -95,7 +95,7 @@
 }
 </script>
 
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 
@@ -130,6 +130,8 @@
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m14 6 4 4"/></symbol>
     <symbol id="i-fs" viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></symbol>
     <symbol id="i-fs-exit" viewBox="0 0 24 24"><path d="M9 4v4a1 1 0 0 1-1 1H4M20 9h-4a1 1 0 0 1-1-1V4M15 20v-4a1 1 0 0 1 1-1h4M4 15h4a1 1 0 0 1 1 1v4"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7.5V19l-4-2v-4.5L4 5Z"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="m3 3 18 18"/><path d="M10.6 6.1c.5-.1.9-.1 1.4-.1 5 0 8.5 4.5 9.5 6-.5.8-1.6 2.3-3.2 3.6M6.4 7.6C4.6 8.9 3.2 10.7 2.5 12c1 1.5 4.5 6 9.5 6 1.6 0 3-.4 4.3-1.1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
     <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="7" r="1" fill="currentColor"/><circle cx="15" cy="7" r="1" fill="currentColor"/><circle cx="9" cy="12" r="1" fill="currentColor"/><circle cx="15" cy="12" r="1" fill="currentColor"/><circle cx="9" cy="17" r="1" fill="currentColor"/><circle cx="15" cy="17" r="1" fill="currentColor"/></symbol>
   </defs>
 </svg>
@@ -228,7 +230,7 @@
       <div id="treeTools" class="tooltray">
       <div class="searchbox">
         <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
-        <input id="search" type="search" placeholder="Search keys & values  ( / )" autocomplete="off" aria-label="Search">
+        <input id="search" type="search" placeholder="Search keys & values" title="Search keys and values (press / to jump here)" autocomplete="off" aria-label="Search">
         <span id="hits" class="hits"></span>
         <button id="prevHit" class="btn ghost icon-only sm" type="button" title="Previous match (Shift+Enter)" aria-label="Previous match"><svg class="ic" aria-hidden="true"><use href="#i-up"/></svg></button>
         <button id="nextHit" class="btn ghost icon-only sm" type="button" title="Next match (Enter)" aria-label="Next match"><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button>
@@ -244,8 +246,8 @@
           <button id="cmpModeSide" class="segbtn" type="button" aria-pressed="true" title="A and B side by side, scrolling together"><svg class="ic" aria-hidden="true"><use href="#i-cols"/></svg><span>Side by side</span></button>
           <button id="cmpModeTree" class="segbtn" type="button" aria-pressed="false" title="Only the list of changes, as a tree"><svg class="ic" aria-hidden="true"><use href="#i-tree"/></svg><span>Changes</span></button>
         </div>
-        <label class="check" title="Fold away the parts that are the same in A and B"><input id="cmpOnly" type="checkbox"><span>Only changes</span></label>
-        <label class="check" title="Show the type of each value instead of the value itself, on screen and when copying"><input id="cmpMask" type="checkbox"><span>Hide values</span></label>
+        <button id="cmpOnly" class="btn sm tgl" type="button" aria-pressed="false" title="Only changes: fold away the parts that are the same in A and B"><svg class="ic" aria-hidden="true"><use href="#i-filter"/></svg><span>Only changes</span></button>
+        <button id="cmpMask" class="btn sm tgl" type="button" aria-pressed="false" title="Hide values: show each value's type instead of the value, on screen and when copying"><svg class="ic" aria-hidden="true"><use href="#i-eye-off"/></svg><span>Hide values</span></button>
         <div class="spacer"></div>
         <button id="cmpPrev" class="btn icon-only sm" type="button" title="Previous change (Shift+N)" aria-label="Previous change"><svg class="ic" aria-hidden="true"><use href="#i-up"/></svg></button>
         <button id="cmpNext" class="btn icon-only sm" type="button" title="Next change (N)" aria-label="Next change"><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button>
@@ -328,8 +330,8 @@
 
 
 <noscript><p class="noscript">This viewer needs JavaScript. It runs only in your browser and never sends your data anywhere.</p></noscript>
-<script src="parsers.js?v=7"></script>
-<script src="diff.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="parsers.js?v=8"></script>
+<script src="diff.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
